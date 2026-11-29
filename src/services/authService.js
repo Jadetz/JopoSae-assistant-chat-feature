@@ -14,6 +14,7 @@ import {
 } from "../repositories/adminSessionRepository.js";
 import { isAllowedGoogleAccount } from "../lib/googleAccountFilter.js";
 import ERROR_CODES from "../lib/errorCodes.js";
+import { reportError } from "./errorReporter.js";
 const log = logger.child({
   component: "auth",
 });
@@ -29,9 +30,11 @@ const UNVERIFIED_EMAIL_MESSAGE =
 const NOT_ALLOWED_MESSAGE =
   "Mohon maaf, email ini belum terdaftar sebagai admin. Silakan minta owner menambahkan email Anda.";
 
-// Logs the reason by code only (no email, no token), then returns the failure for the controller.
+// Logs and stores the reason by code only (no email, no token), then returns the failure for the controller.
+// Not awaited: the login answer must not wait on saving the event.
 const reject = (statusCode, code, message, adminId = null) => {
-  log.warn(
+  reportError(
+    log,
     {
       code,
       admin_id: adminId,

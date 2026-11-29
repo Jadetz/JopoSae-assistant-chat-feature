@@ -1,5 +1,5 @@
 // Error codes shared by the API and the bot, pattern "<source>.<event>".
-// One list so no file mistypes a code; stage 3 (error_events table) reuses it.
+// One list so no file mistypes a code. Level, storage, and handling notes per code live in errorCatalog.js.
 const ERROR_CODES = Object.freeze({
   // HTTP (API)
   API_BAD_REQUEST: "api.bad_request",
@@ -9,6 +9,7 @@ const ERROR_CODES = Object.freeze({
   API_500: "api.500",
   // WhatsApp connection
   WA_DISCONNECTED: "wa.disconnected",
+  WA_LOGGED_OUT: "wa.logged_out",
   WA_SEND_FAILED: "wa.send_failed",
   WA_PAIRING_FAILED: "wa.pairing_failed",
   WA_RECONNECT_FAILED: "wa.reconnect_failed",
@@ -20,6 +21,7 @@ const ERROR_CODES = Object.freeze({
   HEARTBEAT_FAILED: "heartbeat.failed",
   // Database
   DB_POOL_ERROR: "db.pool_error",
+  DB_ERROR_EVENT_WRITE_FAILED: "db.error_event_write_failed",
   // Dashboard login
   AUTH_INVALID_TOKEN: "auth.invalid_token",
   AUTH_EMAIL_UNVERIFIED: "auth.email_unverified",

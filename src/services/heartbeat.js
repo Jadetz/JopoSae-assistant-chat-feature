@@ -2,6 +2,9 @@ import {
   saveConnectionState,
   touchLastSeen,
 } from "../repositories/botStatusRepository.js";
+import { recordConnectionEvent } from "../repositories/waConnectionEventRepository.js";
+import { sessionConfig } from "../config/sessionConfig.js";
+import { reportError } from "./errorReporter.js";
 import logger from "../lib/logger.js";
 import ERROR_CODES from "../lib/errorCodes.js";
 
@@ -16,7 +19,8 @@ const beat = async () => {
   try {
     await touchLastSeen();
   } catch (error) {
-    log.error(
+    reportError(
+      log,
       {
         err: error,
         code: ERROR_CODES.HEARTBEAT_FAILED,
@@ -26,12 +30,19 @@ const beat = async () => {
   }
 };
 
-// Save every connection change; while open, refresh last_seen_at every minute
-const trackConnection = async (connection) => {
+// Save every connection change, with the session settings this process runs with,
+// and add it to the connection history; while open, refresh last_seen_at every minute.
+// statusCode: the Baileys disconnect reason on close, null otherwise.
+const trackConnection = async (connection, statusCode) => {
   try {
-    await saveConnectionState(connection);
+    await saveConnectionState(connection, {
+      idleTimeoutMinutes: sessionConfig.idleTimeoutMinutes,
+      sweeperIntervalMinutes: sessionConfig.sweeperIntervalMinutes,
+    });
+    await recordConnectionEvent(connection, statusCode);
   } catch (error) {
-    log.error(
+    reportError(
+      log,
       {
         err: error,
         code: ERROR_CODES.HEARTBEAT_FAILED,

@@ -1,6 +1,7 @@
 import PG from "pg";
 import logger from "./lib/logger.js";
 import ERROR_CODES from "./lib/errorCodes.js";
+import { reportError } from "./services/errorReporter.js";
 
 const { Pool } = PG;
 const log = logger.child({ component: "db" });
@@ -13,8 +14,12 @@ const pool = new Pool({
   database: process.env.DB_NAME,
 });
 
+// errorReporter imports a repository that imports this file: a circular import.
+// It is safe because reportError is only called here when the pool reports an error,
+// long after every module has finished loading, never while db.js itself loads.
 pool.on("error", (error) => {
-  log.error(
+  reportError(
+    log,
     { err: error, code: ERROR_CODES.DB_POOL_ERROR },
     "Unexpected PostgreSQL pool error",
   );
