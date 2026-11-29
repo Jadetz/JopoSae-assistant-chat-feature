@@ -1,8 +1,15 @@
 import { sessionConfig } from "../config/sessionConfig.js";
 import { closeIdleConversations } from "../repositories/conversationRepository.js";
+import { markSweeperRun } from "../repositories/botStatusRepository.js";
+import { deleteOldErrorEvents } from "../repositories/errorEventRepository.js";
+import { deleteOldConnectionEvents } from "../repositories/waConnectionEventRepository.js";
+import { reportError } from "./errorReporter.js";
 import logger from "../lib/logger.js";
 import ERROR_CODES from "../lib/errorCodes.js";
 const MINUTE = 60 * 1000;
+// How long stored history is kept (PRD): errors 90 days, connection changes 7 days
+const ERROR_EVENT_RETENTION_DAYS = 90;
+const CONNECTION_EVENT_RETENTION_DAYS = 7;
 const log = logger.child({
   component: "sweeper",
 });
@@ -10,12 +17,13 @@ const log = logger.child({
 let startTimer = null; // initial delay
 let sweepTimer = null; // repeats every sweeperIntervalMinutes
 
-// One round: close every conversation whose customer went quiet. Errors are logged, never thrown.
-const sweep = async () => {
+// Close every conversation whose customer went quiet, then record that the round succeeded
+const closeIdleSessions = async () => {
   try {
     const closed = await closeIdleConversations(
       sessionConfig.idleTimeoutMinutes,
     );
+    await markSweeperRun();
     log.info(
       {
         closed: closed.length,
@@ -23,7 +31,8 @@ const sweep = async () => {
       "Sweep finished",
     );
   } catch (error) {
-    log.error(
+    reportError(
+      log,
       {
         err: error,
         code: ERROR_CODES.SWEEPER_FAILED,
@@ -31,6 +40,41 @@ const sweep = async () => {
       "Sweep failed",
     );
   }
+};
+
+// Each cleanup has its own try, so one failing delete never blocks the other
+const deleteOldHistory = async () => {
+  try {
+    await deleteOldErrorEvents(ERROR_EVENT_RETENTION_DAYS);
+  } catch (error) {
+    reportError(
+      log,
+      {
+        err: error,
+        code: ERROR_CODES.SWEEPER_FAILED,
+      },
+      "Old error events cleanup failed",
+    );
+  }
+  try {
+    await deleteOldConnectionEvents(CONNECTION_EVENT_RETENTION_DAYS);
+  } catch (error) {
+    reportError(
+      log,
+      {
+        err: error,
+        code: ERROR_CODES.SWEEPER_FAILED,
+      },
+      "Old connection events cleanup failed",
+    );
+  }
+};
+
+// One round. Closing sessions comes first: the cleanup is housekeeping and must never delay it.
+// Errors are logged, never thrown.
+const sweep = async () => {
+  await closeIdleSessions();
+  await deleteOldHistory();
 };
 
 // Wait first, so messages sent while the bot was offline are processed before anything is closed

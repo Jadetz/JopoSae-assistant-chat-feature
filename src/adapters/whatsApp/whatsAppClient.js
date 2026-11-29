@@ -7,6 +7,7 @@ import qrcode from "qrcode-terminal";
 import { parseIncomingMessage } from "./messageParser.js";
 import logger from "../../lib/logger.js";
 import ERROR_CODES from "../../lib/errorCodes.js";
+import { reportError } from "../../services/errorReporter.js";
 
 const AUTH_FOLDER = "auth_info";
 const log = logger.child({
@@ -17,10 +18,49 @@ const log = logger.child({
 const isTooOld = (sentAt, maxAgeMinutes) =>
   Date.now() - sentAt.getTime() > maxAgeMinutes * 60 * 1000;
 
+// Without a wait, a dead network fails at once and is retried about 40 times a second,
+// and every attempt writes connection history. The wait doubles from 1s up to 60s.
+const RECONNECT_FIRST_DELAY_MS = 1000;
+const RECONNECT_MAX_DELAY_MS = 60 * 1000;
+// Attempts since the connection was last open. Module level, because every
+// reconnect builds a new socket and would otherwise start counting from zero.
+let reconnectAttempts = 0;
+
+// The wait before the next attempt: 1s, 2s, 4s ... capped at RECONNECT_MAX_DELAY_MS
+const nextReconnectDelayMs = () => {
+  const delayMs = Math.min(
+    RECONNECT_FIRST_DELAY_MS * 2 ** reconnectAttempts,
+    RECONNECT_MAX_DELAY_MS,
+  );
+  reconnectAttempts += 1;
+  return delayMs;
+};
+
+// Wait delayMs, then start a new socket. A start that fails (for example auth_info
+// cannot be read) is retried the same way, so the bot never silently stops reconnecting.
+const reconnectAfter = (delayMs, options) => {
+  setTimeout(() => {
+    startWhatsApp(options).catch((error) => {
+      const nextDelayMs = nextReconnectDelayMs();
+      reportError(
+        log,
+        {
+          err: error,
+          code: ERROR_CODES.WA_RECONNECT_FAILED,
+          retry_in_ms: nextDelayMs,
+        },
+        "Reconnect failed",
+      );
+      reconnectAfter(nextDelayMs, options);
+    });
+  }, delayMs);
+};
+
 // Connect to WhatsApp and pass every valid incoming message to onMessage(incoming, sock)
 // pairingNumber: bot number, digits only with country code, e.g. "6281234567890"
 // offlineMaxAgeMinutes: messages sent while the bot was offline and older than this are skipped
-// onConnectionChange(connection): called with "connecting", "open" or "close"
+// onConnectionChange(connection, statusCode): connection is "connecting", "open" or "close";
+// statusCode is the Baileys disconnect reason on close, null otherwise
 const startWhatsApp = async ({
   onMessage,
   onConnectionChange,
@@ -77,7 +117,9 @@ const startWhatsApp = async ({
               "Pairing code ready",
             );
           } catch (error) {
-            log.error(
+            // Not awaited: reportError never rejects and must not hold up the connection events
+            reportError(
+              log,
               {
                 err: error,
                 code: ERROR_CODES.WA_PAIRING_FAILED,
@@ -88,47 +130,55 @@ const startWhatsApp = async ({
         }
       }
 
+      // Read before the handler runs, so the connection history can store why it closed.
+      // Only a close carries a reason; every other state gets null.
+      const statusCode =
+        connection === "close"
+          ? (lastDisconnect?.error?.output?.statusCode ?? null)
+          : null;
+
       // The bot decides what a connection change means (sweeper, heartbeat); a qr-only update has no connection
       if (connection && onConnectionChange) {
         try {
-          await onConnectionChange(connection);
+          await onConnectionChange(connection, statusCode);
         } catch (error) {
           log.error({ err: error }, "Connection handler failed");
         }
       }
 
       if (connection === "open") {
+        reconnectAttempts = 0;
         log.info("Connected to WhatsApp");
       }
 
       if (connection === "close") {
-        const statusCode = lastDisconnect?.error?.output?.statusCode;
-
         // Logged out from the phone: reconnecting would loop forever
         if (statusCode === DisconnectReason.loggedOut) {
-          log.error(
-            { code: ERROR_CODES.WA_DISCONNECTED, reason: statusCode },
+          reportError(
+            log,
+            { code: ERROR_CODES.WA_LOGGED_OUT, reason: statusCode },
             "Logged out, delete auth_info/ and pair again",
           );
           return;
         }
 
-        log.warn(
-          { code: ERROR_CODES.WA_DISCONNECTED, reason: statusCode },
+        const delayMs = nextReconnectDelayMs();
+        reportError(
+          log,
+          {
+            code: ERROR_CODES.WA_DISCONNECTED,
+            reason: statusCode,
+            retry_in_ms: delayMs,
+          },
           "Connection closed, reconnecting",
         );
         // A reconnect starts from scratch: every option must be passed again,
         // otherwise the new socket loses it (e.g. no age limit for offline messages)
-        startWhatsApp({
+        reconnectAfter(delayMs, {
           onMessage,
           onConnectionChange,
           pairingNumber,
           offlineMaxAgeMinutes,
-        }).catch((error) => {
-          log.error(
-            { err: error, code: ERROR_CODES.WA_RECONNECT_FAILED },
-            "Reconnect failed",
-          );
         });
       }
     },

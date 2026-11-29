@@ -2,6 +2,7 @@ import { randomInt } from "node:crypto";
 import logger from "../lib/logger.js";
 import ERROR_CODES from "../lib/errorCodes.js";
 import { sendError } from "../lib/respond.js";
+import { reportError } from "../services/errorReporter.js";
 
 const log = logger.child({ component: "http" });
 
@@ -49,11 +50,13 @@ const errorHandler = (err, req, res, next) => {
     });
   }
   const refCode = createRefCode();
-  log.error(
+  // Not awaited: the admin gets the 500 page right away, saving the event happens beside it.
+  reportError(
+    log,
     {
       err,
       code: ERROR_CODES.API_500,
-      ref_code: refCode,
+      refCode,
       endpoint,
     },
     "Unhandled error",
