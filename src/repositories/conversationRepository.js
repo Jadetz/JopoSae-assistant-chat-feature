@@ -154,6 +154,83 @@ const markHandedOff = async (id, db = pool) => {
   const result = await db.query(query, values);
   return result.rows[0] ?? null;
 };
+
+// A sweeper that died for days could leave many; the table only needs the oldest ones
+const FROZEN_SESSIONS_MAX_ROWS = 100;
+
+// Kesehatan: active conversations quiet for longer than limitMinutes, oldest first.
+// The sweeper should have closed them already. No phone number: the table only shows the name.
+const findFrozenConversations = async (limitMinutes) => {
+  const query = `
+  SELECT c.id AS conversation_id,
+    ct.display_name,
+    c.current_state,
+    c.last_activity_at,
+    floor(extract(epoch FROM now() - c.last_activity_at) / 60)::integer AS idle_minutes
+  FROM conversations c
+  JOIN contacts ct ON ct.id = c.contact_id
+  WHERE c.status = 'active'
+    AND c.last_activity_at < now() - make_interval(mins => $1)
+  ORDER BY c.last_activity_at
+  LIMIT $2;
+  `;
+  const values = [limitMinutes, FROZEN_SESSIONS_MAX_ROWS];
+  const result = await pool.query(query, values);
+  return result.rows;
+};
+
+// Kesehatan card: how many sessions are frozen, without the row cap of the table above.
+// Same condition as findFrozenConversations, so the card and the table always agree.
+const countFrozenConversations = async (limitMinutes) => {
+  const query = `
+  SELECT count(*)::integer AS count
+  FROM conversations
+  WHERE status = 'active'
+    AND last_activity_at < now() - make_interval(mins => $1);
+  `;
+  const values = [limitMinutes];
+  const result = await pool.query(query, values);
+  return result.rows[0].count;
+};
+
+// Kesehatan: closures in the last `days` × 24 hours, split by who closed them.
+// Sweeper delay = closed_at - (ended_at + idle_timeout_minutes): how long after the
+// timeout ran out the sweeper got to it. avg and max skip rows without a timeout.
+const findClosureStats = async (days) => {
+  const query = `
+  SELECT
+    count(*) FILTER (WHERE closed_by = 'sweeper')::integer AS by_sweeper,
+    count(*) FILTER (WHERE closed_by = 'bot')::integer AS by_bot,
+    round(avg(delay_minutes) FILTER (WHERE closed_by = 'sweeper'))::integer AS sweeper_delay_avg_minutes,
+    round(max(delay_minutes) FILTER (WHERE closed_by = 'sweeper'))::integer AS sweeper_delay_max_minutes
+  FROM (
+    SELECT closed_by,
+      extract(epoch FROM closed_at - (ended_at + make_interval(mins => idle_timeout_minutes))) / 60 AS delay_minutes
+    FROM conversations
+    WHERE closed_at >= now() - make_interval(days => $1)
+  ) recent;
+  `;
+  const values = [days];
+  const result = await pool.query(query, values);
+  return result.rows[0];
+};
+
+// Kesehatan: every idle timeout the closures of the last `days` were made with.
+// More than one value means a test value was left in .env at some point.
+const findTimeoutsUsed = async (days) => {
+  const query = `
+  SELECT idle_timeout_minutes, count(*)::integer AS count
+  FROM conversations
+  WHERE closed_at >= now() - make_interval(days => $1)
+    AND idle_timeout_minutes IS NOT NULL
+  GROUP BY idle_timeout_minutes
+  ORDER BY idle_timeout_minutes;
+  `;
+  const values = [days];
+  const result = await pool.query(query, values);
+  return result.rows;
+};
+
 export {
   findConversationById,
   findActiveConversationByContactId,
@@ -165,4 +242,8 @@ export {
   findLastClosedConversation,
   createResumedConversation,
   closeIdleConversations,
+  findFrozenConversations,
+  countFrozenConversations,
+  findClosureStats,
+  findTimeoutsUsed,
 };

@@ -23,4 +23,36 @@ const deleteOldConnectionEvents = async (retentionDays, db = pool) => {
   return result.rowCount;
 };
 
-export { recordConnectionEvent, deleteOldConnectionEvents };
+// Kesehatan strip: every change from since until now, oldest first
+const findConnectionEventsSince = async (since) => {
+  const query = `
+  SELECT state, reason_code, created_at
+  FROM wa_connection_events
+  WHERE created_at >= $1
+  ORDER BY created_at;
+  `;
+  const values = [since];
+  const result = await pool.query(query, values);
+  return result.rows;
+};
+
+// The last change before the strip starts: the state the strip begins in. null when there is none.
+const findLastConnectionEventBefore = async (since) => {
+  const query = `
+  SELECT state, reason_code, created_at
+  FROM wa_connection_events
+  WHERE created_at < $1
+  ORDER BY created_at DESC
+  LIMIT 1;
+  `;
+  const values = [since];
+  const result = await pool.query(query, values);
+  return result.rows[0] ?? null;
+};
+
+export {
+  recordConnectionEvent,
+  deleteOldConnectionEvents,
+  findConnectionEventsSince,
+  findLastConnectionEventBefore,
+};

@@ -83,4 +83,80 @@ const deleteOldErrorEvents = async (retentionDays, db = pool) => {
   return result.rowCount;
 };
 
-export { recordErrorEvent, deleteOldErrorEvents };
+// Kesehatan sweeper card: occurrences of one code seen in the last `hours` (count summed over its rows)
+const sumRecentOccurrences = async (code, hours) => {
+  const query = `
+  SELECT COALESCE(sum(count), 0)::integer AS total
+  FROM error_events
+  WHERE code = $1
+    AND last_seen_at > now() - make_interval(hours => $2);
+  `;
+  const values = [code, hours];
+  const result = await pool.query(query, values);
+  return result.rows[0].total;
+};
+
+// Kesehatan error list: one row per code seen in the last `hours`. Grouped by source and
+// level too, since db.pool_error comes from both processes. null level/source means no filter.
+// ORDER BY level puts critical first: an enum sorts in the order it was declared (migration 002).
+const findErrorSummaries = async ({ hours, level, source }) => {
+  const query = `
+  SELECT code, source, level,
+    sum(count)::integer AS count,
+    max(last_seen_at) AS last_seen_at,
+    count(*) FILTER (WHERE resolved_at IS NULL)::integer AS unresolved
+  FROM error_events
+  WHERE last_seen_at > now() - make_interval(hours => $1)
+    AND ($2::error_level IS NULL OR level = $2)
+    AND ($3::error_source IS NULL OR source = $3)
+  GROUP BY code, source, level
+  ORDER BY level, max(last_seen_at) DESC;
+  `;
+  const values = [hours, level, source];
+  const result = await pool.query(query, values);
+  return result.rows;
+};
+
+// A long outage can leave many rows; the panel only needs the newest ones
+const ERROR_DETAIL_MAX_ROWS = 100;
+
+// Detail panel: the rows of one code seen in the last `hours`, newest first
+const findErrorEventsByCode = async (code, hours) => {
+  const query = `
+  SELECT id, source, first_seen_at, last_seen_at, count, ref_code,
+    conversation_id, endpoint, message, resolved_at
+  FROM error_events
+  WHERE code = $1
+    AND last_seen_at > now() - make_interval(hours => $2)
+  ORDER BY last_seen_at DESC
+  LIMIT $3;
+  `;
+  const values = [code, hours, ERROR_DETAIL_MAX_ROWS];
+  const result = await pool.query(query, values);
+  return result.rows;
+};
+
+// "Tandai sudah dicek": every unchecked row of the code, from any period, gets this admin
+// and the time. Both columns together, or the CHECK of migration 002 refuses the update.
+// Returns how many rows were marked.
+const resolveErrorEventsByCode = async (code, adminId) => {
+  const query = `
+  UPDATE error_events
+  SET resolved_by = $2,
+    resolved_at = now()
+  WHERE code = $1
+    AND resolved_at IS NULL;
+  `;
+  const values = [code, adminId];
+  const result = await pool.query(query, values);
+  return result.rowCount;
+};
+
+export {
+  recordErrorEvent,
+  deleteOldErrorEvents,
+  sumRecentOccurrences,
+  findErrorSummaries,
+  findErrorEventsByCode,
+  resolveErrorEventsByCode,
+};
