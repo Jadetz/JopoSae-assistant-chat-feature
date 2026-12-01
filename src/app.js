@@ -6,6 +6,7 @@ import faqRoutes from "./routes/faqRoutes.js";
 import serviceRoutes from "./routes/serviceRoutes.js";
 import consultationRoutes from "./routes/consultationRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
+import healthRoutes from "./routes/healthRoutes.js";
 import { sendSuccess } from "./lib/respond.js";
 import notFoundHandler from "./middlewares/notFoundHandler.js";
 import errorHandler from "./middlewares/errorHandler.js";
@@ -45,6 +46,9 @@ app.get("/api/health/db", async (req, res) => {
     data: result.rows[0],
   });
 });
+// Below /api/health/db on purpose: Express tries routes in order, so the public db check
+// answers first and only the other /api/health paths reach requireAdmin.
+app.use("/api/health", requireAdmin, healthRoutes);
 
 // Unknown routes, then every error; both must stay below all routes
 app.use(notFoundHandler);
