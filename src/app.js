@@ -7,6 +7,7 @@ import serviceRoutes from "./routes/serviceRoutes.js";
 import consultationRoutes from "./routes/consultationRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
 import healthRoutes from "./routes/healthRoutes.js";
+import statsRoutes from "./routes/statsRoutes.js";
 import { sendSuccess } from "./lib/respond.js";
 import notFoundHandler from "./middlewares/notFoundHandler.js";
 import errorHandler from "./middlewares/errorHandler.js";
@@ -32,6 +33,7 @@ app.use(cookieParser());
 app.use("/api/faqs", requireAdmin, faqRoutes);
 app.use("/api/services", requireAdmin, serviceRoutes);
 app.use("/api/consultations", requireAdmin, consultationRoutes);
+app.use("/api/stats", requireAdmin, statsRoutes);
 app.use("/api/auth", authRoutes);
 app.get("/", (req, res) => {
   sendSuccess(res, {
