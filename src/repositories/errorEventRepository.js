@@ -96,6 +96,20 @@ const sumRecentOccurrences = async (code, hours) => {
   return result.rows[0].total;
 };
 
+// Sidebar badge: critical codes with an unchecked row seen in the last 'hours'.
+// Counted per code, like the "N jenis error kritis belum dicek" banner on Kesehatan.
+const countUnresolvedCriticalCodes = async (hours) => {
+  const query = `
+  SELECT count(DISTINCT(code))::integer AS count
+  FROM error_events
+  WHERE level = 'critical' AND resolved_at IS NULL
+  AND last_seen_at > now() - make_interval(hours => $1);
+  `;
+  const values = [hours];
+  const result = await pool.query(query, values);
+  return result.rows[0].count;
+};
+
 // Kesehatan error list: one row per code seen in the last `hours`. Grouped by source and
 // level too, since db.pool_error comes from both processes. null level/source means no filter.
 // ORDER BY level puts critical first: an enum sorts in the order it was declared (migration 002).
@@ -159,4 +173,5 @@ export {
   findErrorSummaries,
   findErrorEventsByCode,
   resolveErrorEventsByCode,
+  countUnresolvedCriticalCodes,
 };
