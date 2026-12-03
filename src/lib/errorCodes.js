@@ -7,6 +7,7 @@ const ERROR_CODES = Object.freeze({
   API_NOT_FOUND: "api.not_found",
   API_ROUTE_NOT_FOUND: "api.route_not_found",
   API_500: "api.500",
+  API_RATE_LIMITED: "api.rate_limited",
   // WhatsApp connection
   WA_DISCONNECTED: "wa.disconnected",
   WA_LOGGED_OUT: "wa.logged_out",
@@ -24,6 +25,8 @@ const ERROR_CODES = Object.freeze({
   DB_ERROR_EVENT_WRITE_FAILED: "db.error_event_write_failed",
   // Dashboard login
   AUTH_INVALID_TOKEN: "auth.invalid_token",
+  AUTH_CLOCK_SKEW: "auth.clock_skew",
+  AUTH_GOOGLE_UNREACHABLE: "auth.google_unreachable",
   AUTH_EMAIL_UNVERIFIED: "auth.email_unverified",
   AUTH_DOMAIN_NOT_ALLOWED: "auth.domain_not_allowed",
   AUTH_NOT_REGISTERED: "auth.not_registered",

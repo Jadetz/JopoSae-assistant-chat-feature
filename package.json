@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test",
     "dev": "cross-env LOG_SOURCE=api node --watch src/server.js | pino-pretty",
     "start": "cross-env LOG_SOURCE=api node src/server.js",
     "bot": "cross-env LOG_SOURCE=bot node src/bot.js",
@@ -21,6 +21,7 @@
     "cross-env": "^10.1.0",
     "dotenv": "^18.0.7",
     "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
     "google-auth-library": "^11.3.4",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
