@@ -49,10 +49,39 @@ const reject = (statusCode, code, message, adminId = null) => {
   };
 };
 
+// Only these reasons point at the server itself (its clock, its network). Every other reason,
+// "unknown" included, can come from a stranger and is reported as auth.invalid_token (warning).
+const REPORTED_CODE_BY_REASON = Object.freeze({
+  not_yet_valid: ERROR_CODES.AUTH_CLOCK_SKEW,
+  too_far_future: ERROR_CODES.AUTH_CLOCK_SKEW,
+  certs_unavailable: ERROR_CODES.AUTH_GOOGLE_UNREACHABLE,
+});
+
+// Like reject, but the reported code follows the reason while the browser always gets
+// auth.invalid_token: a stranger must not learn that the server clock is wrong.
+// The reason comes from a fixed list (googleTokenErrors.js), so it is safe to store.
+const rejectToken = (reason) => {
+  const reportedCode =
+    REPORTED_CODE_BY_REASON[reason] ?? ERROR_CODES.AUTH_INVALID_TOKEN;
+  reportError(
+    log,
+    {
+      code: reportedCode,
+    },
+    `Login rejected (${reason})`,
+  );
+  return {
+    success: false,
+    statusCode: 401,
+    code: ERROR_CODES.AUTH_INVALID_TOKEN,
+    message: INVALID_TOKEN_MESSAGE,
+  };
+};
+
 const loginWithGoogle = async (credential) => {
-  const identity = await verifyGoogleIdToken(credential);
+  const { payload: identity, reason } = await verifyGoogleIdToken(credential);
   if (!identity) {
-    return reject(401, ERROR_CODES.AUTH_INVALID_TOKEN, INVALID_TOKEN_MESSAGE);
+    return rejectToken(reason);
   }
   if (identity.email_verified !== true) {
     return reject(

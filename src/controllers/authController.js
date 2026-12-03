@@ -11,10 +11,20 @@ const SESSION_COOKIE_OPTIONS = {
   sameSite: "lax",
   path: "/",
 };
+// A Google ID token is about 1 to 1.5 kB and has three base64url parts.
+// Anything longer or shaped otherwise stops here, before the token library parses it.
+// The length is checked first, so the pattern only ever runs over a short string.
+const CREDENTIAL_MAX_LENGTH = 4096;
+const CREDENTIAL_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+
 // POST /api/auth/google, body {credential}: the ID token from the Google sign-in button.
 const handleGoogleLogin = async (req, res) => {
   const { credential } = req.body ?? {};
-  if (typeof credential !== "string" || credential.trim() === "") {
+  if (
+    typeof credential !== "string" ||
+    credential.length > CREDENTIAL_MAX_LENGTH ||
+    !CREDENTIAL_PATTERN.test(credential)
+  ) {
     return sendError(res, {
       status: 400,
       code: ERROR_CODES.API_BAD_REQUEST,

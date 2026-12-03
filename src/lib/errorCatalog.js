@@ -41,11 +41,17 @@ const ERROR_CATALOG = Object.freeze({
     store: true,
     note: "Ada error yang tidak tertangani di API. Cari kode E-xxxx di log API untuk stack trace, lalu ulangi bugnya di laptop.",
   },
-  // Critical because a wrong server clock or Client ID locks every admin out
-  [ERROR_CODES.AUTH_INVALID_TOKEN]: {
+  // Raised only by a token Google really signed, or by a server that cannot reach Google,
+  // so a stranger cannot fake them. Both lock every admin out.
+  [ERROR_CODES.AUTH_CLOCK_SKEW]: {
     level: "critical",
     store: true,
-    note: "Token Google ditolak saat diverifikasi. Kalau semua admin kena, cek jam server (NTP) dan Client ID Google di .env.",
+    note: "Jam server tertinggal lebih dari 5 menit dari jam Google, jadi semua login Google ditolak. Sinkronkan jam server (NTP), lalu coba masuk lagi.",
+  },
+  [ERROR_CODES.AUTH_GOOGLE_UNREACHABLE]: {
+    level: "critical",
+    store: true,
+    note: "Server tidak bisa mengambil kunci verifikasi dari Google, jadi semua login Google gagal. Cek koneksi internet dan DNS server ke www.googleapis.com.",
   },
 
   // Warning, stored
@@ -69,7 +75,13 @@ const ERROR_CATALOG = Object.freeze({
     store: true,
     note: "Koneksi database yang menganggur terputus, dan pool membuat koneksi baru sendiri. Perlu dicek kalau berulang.",
   },
-  // A rejected stranger means the rule works, so login rejections stay warnings
+  // A rejected stranger means the rule works, so login rejections stay warnings.
+  // auth.invalid_token too: anyone can send junk or an old token from another site.
+  [ERROR_CODES.AUTH_INVALID_TOKEN]: {
+    level: "warning",
+    store: true,
+    note: "Token Google ditolak. Biasanya dari kiriman asal-asalan atau token lama, bukan gangguan sistem. Kalau admin asli tidak bisa masuk, lihat alasannya di log API: wrong_audience berarti GOOGLE_CLIENT_ID server beda dengan VITE_GOOGLE_CLIENT_ID dashboard.",
+  },
   [ERROR_CODES.AUTH_EMAIL_UNVERIFIED]: {
     level: "warning",
     store: true,
@@ -98,8 +110,17 @@ const ERROR_CATALOG = Object.freeze({
 
   // Log only: frequent and harmless, they would flood the table
   [ERROR_CODES.API_BAD_REQUEST]: { level: "warning", store: false, note: null },
-  [ERROR_CODES.API_INVALID_JSON]: { level: "warning", store: false, note: null },
+  [ERROR_CODES.API_INVALID_JSON]: {
+    level: "warning",
+    store: false,
+    note: null,
+  },
   [ERROR_CODES.API_NOT_FOUND]: { level: "warning", store: false, note: null },
+  [ERROR_CODES.API_RATE_LIMITED]: {
+    level: "warning",
+    store: false,
+    note: null,
+  },
   [ERROR_CODES.API_ROUTE_NOT_FOUND]: {
     level: "warning",
     store: false,

@@ -15,6 +15,19 @@ import errorHandler from "./middlewares/errorHandler.js";
 import requireAdmin from "./middlewares/requireAdmin.js";
 const app = express();
 
+// How many reverse proxies stand in front of the API (0 on a laptop, 1 behind nginx), so req.ip
+// is the visitor and not the proxy. Never true: anyone could then pick their own IP with
+// X-Forwarded-For and walk past the login limit. 0 is passed as false, the only value for which
+// express-rate-limit warns (ERR_ERL_UNEXPECTED_X_FORWARDED_FOR) when a proxy header shows up.
+const trustProxyValue = process.env.TRUST_PROXY_HOPS?.trim() || "0";
+if (!/^\d+$/.test(trustProxyValue)) {
+  throw new Error(
+    "TRUST_PROXY_HOPS must be a whole number, 0 or more (1 behind nginx).",
+  );
+}
+const trustProxyHops = Number(trustProxyValue);
+app.set("trust proxy", trustProxyHops === 0 ? false : trustProxyHops);
+
 // Comma-separated list in DASHBOARD_ORIGIN. Empty means no other origin is allowed
 const allowedOrigins = (process.env.DASHBOARD_ORIGIN || "")
   .split(",")
