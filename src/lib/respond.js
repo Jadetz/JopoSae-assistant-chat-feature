@@ -1,3 +1,4 @@
+import ERROR_CODES from "./errorCodes.js";
 // One response shape for every endpoint: success carries data,
 // failure carries error.code, and only a 500 adds error.ref_code.
 
@@ -18,4 +19,27 @@ const sendError = (res, { status, code, message, refCode }) => {
   });
 };
 
-export { sendSuccess, sendError };
+// Content services answer {success, statusCode, message, data};
+// only this HTTP layer turns a failed statusCode into an error code.
+const FAILURE_CODES = Object.freeze({
+  400: ERROR_CODES.API_BAD_REQUEST,
+  404: ERROR_CODES.API_NOT_FOUND,
+  409: ERROR_CODES.API_CONFLICT,
+});
+
+const sendServiceResult = (res, result) => {
+  if (result.success) {
+    return sendSuccess(res, {
+      status: result.statusCode,
+      message: result.message,
+      data: result.data,
+    });
+  }
+  return sendError(res, {
+    status: result.statusCode,
+    code: FAILURE_CODES[result.statusCode],
+    message: result.message,
+  });
+};
+
+export { sendSuccess, sendError, sendServiceResult };

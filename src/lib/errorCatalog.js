@@ -121,6 +121,12 @@ const ERROR_CATALOG = Object.freeze({
     store: false,
     note: null,
   },
+  // Another admin saved first, or the key is taken: normal dashboard use, not a fault
+  [ERROR_CODES.API_CONFLICT]: {
+    level: "warning",
+    store: false,
+    note: null,
+  },
   [ERROR_CODES.API_ROUTE_NOT_FOUND]: {
     level: "warning",
     store: false,

@@ -1,31 +1,49 @@
 import {
-  findAllActive,
-  findActiveByKey,
-} from "../repositories/serviceRepository.js";
-import ERROR_CODES from "../lib/errorCodes.js";
-import { sendSuccess, sendError } from "../lib/respond.js";
+  listServices,
+  getService,
+  createService,
+  updateService,
+  setServiceActive,
+  reorderServices,
+} from "../services/serviceService.js";
+import { sendServiceResult } from "../lib/respond.js";
 
-const getServices = async (req, res) => {
-  const services = await findAllActive();
-  sendSuccess(res, {
-    message: "Daftar layanan berhasil diambil.",
-    data: services,
-  });
-};
-const getServiceByKey = async (req, res) => {
-  const { service_key } = req.params;
-  const service = await findActiveByKey(service_key);
-  if (!service) {
-    return sendError(res, {
-      status: 404,
-      code: ERROR_CODES.API_NOT_FOUND,
-      message: "Mohon maaf, layanan tidak ditemukan.",
-    });
-  }
-  return sendSuccess(res, {
-    message: "Data layanan berhasil diambil.",
-    data: service,
-  });
+// Thin on purpose: checks and SQL live in serviceService. req.admin comes from requireAdmin.
+const handleGetServices = async (req, res) => {
+  const result = await listServices();
+  return sendServiceResult(res, result);
 };
 
-export { getServices, getServiceByKey };
+const handleGetService = async (req, res) => {
+  const result = await getService(req.params.id);
+  return sendServiceResult(res, result);
+};
+
+const handleCreateService = async (req, res) => {
+  const result = await createService(req.body, req.admin.id);
+  return sendServiceResult(res, result);
+};
+
+const handleUpdateService = async (req, res) => {
+  const result = await updateService(req.params.id, req.body, req.admin.id);
+  return sendServiceResult(res, result);
+};
+
+const handleSetServiceActive = async (req, res) => {
+  const result = await setServiceActive(req.params.id, req.body, req.admin.id);
+  return sendServiceResult(res, result);
+};
+
+const handleReorderServices = async (req, res) => {
+  const result = await reorderServices(req.body, req.admin.id);
+  return sendServiceResult(res, result);
+};
+
+export {
+  handleGetServices,
+  handleGetService,
+  handleCreateService,
+  handleUpdateService,
+  handleSetServiceActive,
+  handleReorderServices,
+};

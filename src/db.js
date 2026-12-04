@@ -41,5 +41,16 @@ const withTransaction = async (work) => {
   }
 };
 
+// Same as withTransaction, but the content triggers record adminId as the one making the change.
+// set_config with a parameter, never SET LOCAL built from a template literal. The third argument
+// true ends the setting with this transaction, so the next user of this pooled connection is clean.
+const withAdminTransaction = (adminId, work) =>
+  withTransaction(async (client) => {
+    await client.query("SELECT set_config('app.admin_id', $1, true)", [
+      String(adminId),
+    ]);
+    return work(client);
+  });
+
 export default pool;
-export { withTransaction };
+export { withTransaction, withAdminTransaction };

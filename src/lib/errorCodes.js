@@ -8,6 +8,7 @@ const ERROR_CODES = Object.freeze({
   API_ROUTE_NOT_FOUND: "api.route_not_found",
   API_500: "api.500",
   API_RATE_LIMITED: "api.rate_limited",
+  API_CONFLICT: "api.conflict",
   // WhatsApp connection
   WA_DISCONNECTED: "wa.disconnected",
   WA_LOGGED_OUT: "wa.logged_out",
