@@ -17,6 +17,18 @@ const findActiveFaqsByServiceId = async (serviceId) => {
   return result.rows;
 };
 
+// One FAQ the bot may still answer from a list it sent: active, and still in that service.
+// A FAQ moved to another service since the list was sent is not found, on purpose.
+const findActiveFaqForService = async (id, serviceId) => {
+  const query = `
+  SELECT id, question, answer
+  FROM faqs
+  WHERE id = $1 AND service_id = $2 AND is_active = TRUE;
+  `;
+  const result = await pool.query(query, [id, serviceId]);
+  return result.rows[0] ?? null;
+};
+
 // Dashboard shape of a FAQ (MD/kontrak-api-tahap-4.md section 3).
 // revision_count counts change events, not rows: one save writes one history row per field,
 // and all of them share the same changed_at and changed_by.
@@ -143,6 +155,7 @@ const updateFaqOrder = async (ids, db) => {
 
 export {
   findActiveFaqsByServiceId,
+  findActiveFaqForService,
   findAllFaqs,
   findFaqById,
   findFaqsOfService,
