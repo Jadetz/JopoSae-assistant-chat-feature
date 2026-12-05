@@ -10,6 +10,8 @@ import {
 import { requestConsultationLink } from "./consultationService.js";
 
 // Each show* function saves where the customer is now, then returns the text to send.
+// buildReply returns { text, kind }: kind is the reply_kind stored with the reply (KEPUTUSAN 28),
+// the main content of the message, so the live chat can tell what the bot answered.
 // A screen with a numbered list also saves the ids behind the numbers (list_item_ids), so a
 // later "3" means the third item the customer was shown, whatever the dashboard changed since.
 
@@ -155,28 +157,34 @@ const showSessionEnded = async (conversation) =>
     await showMainMenu(conversation),
   ].join("\n");
 
+// A reply and its reply_kind
+const reply = (kind, text) => ({ text, kind });
+
 // Wrong choice: say so, then show the same screen again.
 // A resumed conversation goes back to the main menu instead, the customer may not remember the old screen.
 // showSameScreen is a function, so the old screen is not saved again when it is not shown.
 const invalidChoice = async (session, showSameScreen) => {
   if (session.origin === "resumed") {
-    return showSessionEnded(session.conversation);
+    return reply("fallback", await showSessionEnded(session.conversation));
   }
-  return `_Mohon maaf, pilihan tidak tersedia._\n\n${await showSameScreen()}`;
+  return reply(
+    "not_in_list",
+    `_Mohon maaf, pilihan tidak tersedia._\n\n${await showSameScreen()}`,
+  );
 };
 
-// session = { conversation, origin } from conversationService, decided in bot.js
+// session = { conversation, origin } from conversationService, decided in messageHandler.js
 const buildReply = async (incoming, session) => {
   const text = (incoming.text ?? "").trim().toLowerCase();
   const { conversation, origin } = session;
 
   if (text === "layanan") {
-    return showMainMenu(conversation);
+    return reply("main_menu", await showMainMenu(conversation));
   }
 
   // Back after a long time: the old screen is too old to answer from
   if (origin === "returning") {
-    return showSessionEnded(conversation);
+    return reply("fallback", await showSessionEnded(conversation));
   }
 
   // Anything that is not a number from the menu the customer was shown gets the menu,
@@ -185,36 +193,45 @@ const buildReply = async (incoming, session) => {
     const serviceId = pickListedId(conversation, text);
     if (serviceId === null) {
       return origin === "resumed"
-        ? showSessionEnded(conversation)
-        : showMainMenu(conversation);
+        ? reply("fallback", await showSessionEnded(conversation))
+        : reply("main_menu", await showMainMenu(conversation));
     }
     // Checked again: the service may have been switched off since the menu was sent
     const service = await findActiveById(serviceId);
     if (!service) {
-      return [
-        "_Mohon maaf, layanan itu baru saja tidak tersedia. Berikut daftar terbaru:_",
-        "",
-        await showMainMenu(conversation),
-      ].join("\n");
+      return reply(
+        "main_menu",
+        [
+          "_Mohon maaf, layanan itu baru saja tidak tersedia. Berikut daftar terbaru:_",
+          "",
+          await showMainMenu(conversation),
+        ].join("\n"),
+      );
     }
-    return showServiceMenu(conversation, service);
+    return reply("service_menu", await showServiceMenu(conversation, service));
   }
 
   // The other screens belong to the service chosen earlier
   const service = await findActiveById(conversation.selected_service_id);
   if (!service) {
-    return showMainMenu(conversation);
+    return reply("main_menu", await showMainMenu(conversation));
   }
 
   if (conversation.current_state === "service_menu") {
     if (text === "1") {
-      return showServiceInfo(conversation, service);
+      return reply(
+        "service_info",
+        await showServiceInfo(conversation, service),
+      );
     }
     if (text === "2") {
-      return showConsultation(conversation, service);
+      return reply(
+        "consult_link",
+        await showConsultation(conversation, service),
+      );
     }
     if (text === "3") {
-      return showMainMenu(conversation);
+      return reply("main_menu", await showMainMenu(conversation));
     }
     return invalidChoice(session, () => showServiceMenu(conversation, service));
   }
@@ -223,29 +240,41 @@ const buildReply = async (incoming, session) => {
     if (text === "1") {
       const faqs = await findActiveFaqsByServiceId(service.id);
       if (faqs.length === 0) {
-        return [
-          "Mohon maaf, belum ada daftar pertanyaan untuk layanan ini.",
-          "",
-          await showServiceInfo(conversation, service),
-        ].join("\n");
+        return reply(
+          "service_info",
+          [
+            "Mohon maaf, belum ada daftar pertanyaan untuk layanan ini.",
+            "",
+            await showServiceInfo(conversation, service),
+          ].join("\n"),
+        );
       }
-      return showFaqList(conversation, service, faqs);
+      return reply("faq_list", await showFaqList(conversation, service, faqs));
     }
     if (text === "2") {
-      return showConsultation(conversation, service);
+      return reply(
+        "consult_link",
+        await showConsultation(conversation, service),
+      );
     }
     if (text === "3") {
-      return showServiceMenu(conversation, service);
+      return reply(
+        "service_menu",
+        await showServiceMenu(conversation, service),
+      );
     }
     if (text === "4") {
-      return showMainMenu(conversation);
+      return reply("main_menu", await showMainMenu(conversation));
     }
     return invalidChoice(session, () => showServiceInfo(conversation, service));
   }
 
   if (conversation.current_state === "faq_list") {
     if (text === "0") {
-      return showServiceInfo(conversation, service);
+      return reply(
+        "service_info",
+        await showServiceInfo(conversation, service),
+      );
     }
     const faqId = pickListedId(conversation, text);
     const faqs = await findActiveFaqsByServiceId(service.id);
@@ -258,28 +287,37 @@ const buildReply = async (incoming, session) => {
     const faq = await findActiveFaqForService(faqId, service.id);
     if (!faq) {
       if (faqs.length === 0) {
-        return [
+        return reply(
+          "service_info",
+          [
+            "_Mohon maaf, pertanyaan itu baru saja tidak tersedia._",
+            "",
+            await showServiceInfo(conversation, service),
+          ].join("\n"),
+        );
+      }
+      return reply(
+        "faq_list",
+        [
           "_Mohon maaf, pertanyaan itu baru saja tidak tersedia._",
           "",
-          await showServiceInfo(conversation, service),
-        ].join("\n");
-      }
-      return [
-        "_Mohon maaf, pertanyaan itu baru saja tidak tersedia._",
+          await showFaqList(conversation, service, faqs),
+        ].join("\n"),
+      );
+    }
+    return reply(
+      "faq_answer",
+      [
+        `*${faq.question}*`,
+        faq.answer,
         "",
         await showFaqList(conversation, service, faqs),
-      ].join("\n");
-    }
-    return [
-      `*${faq.question}*`,
-      faq.answer,
-      "",
-      await showFaqList(conversation, service, faqs),
-    ].join("\n");
+      ].join("\n"),
+    );
   }
 
   // Unknown or old state (e.g. service_list): start again from the menu
-  return showMainMenu(conversation);
+  return reply("main_menu", await showMainMenu(conversation));
 };
 
 export { buildReply };

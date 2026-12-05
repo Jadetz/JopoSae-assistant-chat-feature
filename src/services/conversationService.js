@@ -69,9 +69,12 @@ const continueOrStart = async (contactId, sentAt) => {
 };
 
 const findOrStartConversation = async (incoming) => {
+  // No phone number from the parser means WhatsApp only gave a LID (see messageParser.js)
+  const idKind = incoming.phoneNumber ? "phone" : "lid";
   const contact = await upsertContact(
     contactNumberOf(incoming),
     incoming.displayName,
+    idKind,
   );
   try {
     return await continueOrStart(contact.id, incoming.sentAt);

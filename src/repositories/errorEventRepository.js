@@ -39,10 +39,11 @@ const mergeIntoRecentEvent = async (event, db) => {
   return result.rows[0] ?? null;
 };
 
+// message_id is kept from the first occurrence only: a merged repeat raises count, not the link.
 const insertEvent = async (event, db) => {
   const query = `
-  INSERT INTO error_events (source, code, level, message, ref_code, conversation_id, endpoint)
-  VALUES ($1, $2, $3, $4, $5, $6, $7)
+  INSERT INTO error_events (source, code, level, message, ref_code, conversation_id, endpoint, message_id)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
   RETURNING id, count;
   `;
   const values = [
@@ -53,6 +54,7 @@ const insertEvent = async (event, db) => {
     event.refCode,
     event.conversationId,
     event.endpoint,
+    event.messageId ?? null,
   ];
   const result = await db.query(query, values);
   return result.rows[0];
