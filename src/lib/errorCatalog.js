@@ -6,6 +6,12 @@ import ERROR_CODES from "./errorCodes.js";
 // note: handling advice shown to the admin (product text, Indonesian), one per code, not per event.
 const ERROR_CATALOG = Object.freeze({
   // Critical, stored
+  // A full disk also stops PostgreSQL, so running low is critical before it happens
+  [ERROR_CODES.MEDIA_DISK_LOW]: {
+    level: "critical",
+    store: true,
+    note: "Sisa ruang disk di folder media (MEDIA_DIR) di bawah batas MEDIA_MIN_FREE_MB, jadi bot berhenti menyimpan media baru. Hapus media lama lewat kartu Penyimpanan media, atau tambah ruang disk. Disk yang penuh ikut mematikan database.",
+  },
   [ERROR_CODES.WA_SEND_FAILED]: {
     level: "critical",
     store: true,
@@ -55,6 +61,11 @@ const ERROR_CATALOG = Object.freeze({
   },
 
   // Warning, stored
+  [ERROR_CODES.BOT_MESSAGE_SAVE_FAILED]: {
+    level: "warning",
+    store: true,
+    note: "Pesan tidak tersimpan ke riwayat chat. Balasan bot tetap terkirim, tapi live chat bolong di titik ini.",
+  },
   [ERROR_CODES.WA_DISCONNECTED]: {
     level: "warning",
     store: true,
@@ -109,6 +120,12 @@ const ERROR_CATALOG = Object.freeze({
   },
 
   // Log only: frequent and harmless, they would flood the table
+  // One file the customer sent could not be fetched; the chat shows "gagal diunduh" for it
+  [ERROR_CODES.MEDIA_DOWNLOAD_FAILED]: {
+    level: "warning",
+    store: false,
+    note: null,
+  },
   [ERROR_CODES.API_BAD_REQUEST]: { level: "warning", store: false, note: null },
   [ERROR_CODES.API_INVALID_JSON]: {
     level: "warning",
