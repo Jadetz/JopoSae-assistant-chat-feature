@@ -19,6 +19,10 @@ const ERROR_CODES = Object.freeze({
   // Bot process
   BOT_REPLY_FAILED: "bot.reply_failed",
   BOT_START_FAILED: "bot.start_failed",
+  BOT_MESSAGE_SAVE_FAILED: "bot.message_save_failed",
+  // Media (stage 5)
+  MEDIA_DISK_LOW: "media.disk_low",
+  MEDIA_DOWNLOAD_FAILED: "media.download_failed",
   // Background jobs
   SWEEPER_FAILED: "sweeper.failed",
   HEARTBEAT_FAILED: "heartbeat.failed",
