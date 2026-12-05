@@ -66,4 +66,66 @@ const insertOutboundMessage = async (message) => {
   return result.rows[0].id;
 };
 
-export { insertInboundMessage, insertOutboundMessage };
+// The three writes below only touch a row that is still 'pending', so a late download can never
+// overwrite a row the sweeper already marked failed (or an admin deleted). They return false
+// when the row was no longer pending.
+const markMediaStored = async (id, mediaKey, sizeBytes) => {
+  const result = await pool.query(
+    `UPDATE messages
+     SET media_status = 'stored', media_key = $2, media_size_bytes = $3
+     WHERE id = $1 AND media_status = 'pending';`,
+    [id, mediaKey, sizeBytes],
+  );
+  return result.rowCount === 1;
+};
+
+// status: too_large, over_quota, skipped_low_disk, or failed (none of them has a file)
+const markMediaStatus = async (id, status) => {
+  const result = await pool.query(
+    `UPDATE messages
+     SET media_status = $2
+     WHERE id = $1 AND media_status = 'pending';`,
+    [id, status],
+  );
+  return result.rowCount === 1;
+};
+
+// Bytes already stored for the contact behind messageId within the last `hours`,
+// for the per-contact daily quota. A contact can have many conversations, so it goes through them.
+const sumContactMediaBytesSince = async (messageId, hours) => {
+  const query = `
+  SELECT COALESCE(sum(other.media_size_bytes), 0)::bigint AS total
+  FROM messages AS this_message
+  JOIN conversations AS this_conversation ON this_conversation.id = this_message.conversation_id
+  JOIN conversations AS same_contact ON same_contact.contact_id = this_conversation.contact_id
+  JOIN messages AS other ON other.conversation_id = same_contact.id
+  WHERE this_message.id = $1
+    AND other.media_status = 'stored'
+    AND other.created_at > now() - make_interval(hours => $2);
+  `;
+  const result = await pool.query(query, [messageId, hours]);
+  return Number(result.rows[0].total);
+};
+
+// A 'pending' row older than this will never be downloaded: the WhatsApp message object it
+// needs lived in the memory of a bot process that is gone. Run at start and by the sweeper.
+const failStalePendingMedia = async (olderThanMinutes) => {
+  const result = await pool.query(
+    `UPDATE messages
+     SET media_status = 'failed'
+     WHERE media_status = 'pending'
+       AND created_at < now() - make_interval(mins => $1)
+     RETURNING id;`,
+    [olderThanMinutes],
+  );
+  return result.rowCount;
+};
+
+export {
+  insertInboundMessage,
+  insertOutboundMessage,
+  markMediaStored,
+  markMediaStatus,
+  sumContactMediaBytesSince,
+  failStalePendingMedia,
+};

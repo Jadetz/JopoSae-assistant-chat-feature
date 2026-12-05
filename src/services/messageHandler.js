@@ -82,7 +82,19 @@ const replyFor = (incoming, session) => {
   return buildReply(incoming, session);
 };
 
-const handleIncomingMessage = async (incoming, sendReply) => {
+// The message types that carry a file (migration 005b, messageRepository.js)
+const MEDIA_TYPES = [
+  "image",
+  "sticker",
+  "video",
+  "audio",
+  "voice_note",
+  "document",
+];
+
+// downloadMedia(messageId) is optional: given by bot.js, it queues the file download (task 45).
+// It runs after the reply is sent and saved, so a download never delays the customer.
+const handleIncomingMessage = async (incoming, sendReply, downloadMedia) => {
   log.info(
     {
       provider_message_id: incoming.providerMessageId,
@@ -147,6 +159,15 @@ const handleIncomingMessage = async (incoming, sendReply) => {
   // Without a conversation there is nowhere to file the reply (the session lookup failed)
   if (session) {
     await saveOutbound(session.conversation.id, reply, delivery);
+  }
+
+  // Only a saved media row can be downloaded: the result is written to that row
+  if (
+    downloadMedia &&
+    inboundId !== null &&
+    MEDIA_TYPES.includes(incoming.messageType)
+  ) {
+    downloadMedia(inboundId, session.conversation.id);
   }
 };
 
