@@ -132,6 +132,9 @@ const parseIncomingMessage = (waMessage) => {
     media: mediaContent ? mediaInfoOf(mediaContent, messageType) : null,
     providerMessageId: key.id,
     sentAt: sentAtOf(waMessage),
+    // The original message, needed by Baileys to download the file (task 45). Holds the JID and
+    // the content, so it must never be passed to the logger.
+    raw: waMessage,
   };
 };
 

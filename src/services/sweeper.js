@@ -3,6 +3,7 @@ import { closeIdleConversations } from "../repositories/conversationRepository.j
 import { markSweeperRun } from "../repositories/botStatusRepository.js";
 import { deleteOldErrorEvents } from "../repositories/errorEventRepository.js";
 import { deleteOldConnectionEvents } from "../repositories/waConnectionEventRepository.js";
+import { failStalePendingMedia } from "../repositories/messageRepository.js";
 import { reportError } from "./errorReporter.js";
 import logger from "../lib/logger.js";
 import ERROR_CODES from "../lib/errorCodes.js";
@@ -10,6 +11,8 @@ const MINUTE = 60 * 1000;
 // How long stored history is kept (PRD): errors 90 days, connection changes 7 days
 const ERROR_EVENT_RETENTION_DAYS = 90;
 const CONNECTION_EVENT_RETENTION_DAYS = 7;
+// A media download older than this is given up: its WhatsApp message object is gone
+const STALE_PENDING_MEDIA_MINUTES = 15;
 const log = logger.child({
   component: "sweeper",
 });
@@ -66,6 +69,18 @@ const deleteOldHistory = async () => {
         code: ERROR_CODES.SWEEPER_FAILED,
       },
       "Old connection events cleanup failed",
+    );
+  }
+  try {
+    await failStalePendingMedia(STALE_PENDING_MEDIA_MINUTES);
+  } catch (error) {
+    reportError(
+      log,
+      {
+        err: error,
+        code: ERROR_CODES.SWEEPER_FAILED,
+      },
+      "Stale pending media cleanup failed",
     );
   }
 };
