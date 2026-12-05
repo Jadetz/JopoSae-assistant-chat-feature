@@ -10,7 +10,11 @@ import {
   findConsultationById,
   updateConsultationStatus,
   findOpenConsultation,
+  changeConsultationStatus,
+  findConsultationStatus,
 } from "../repositories/consultationRepository.js";
+import { parseId, checkBodyShape } from "../lib/requestInput.js";
+import { fail, succeed } from "../lib/serviceResult.js";
 
 // create consultation to admin
 const buildAdminLink = (text) => {
@@ -79,12 +83,10 @@ const getConsultations = async (status) => {
   };
 };
 
-const getConsultationById = async (id) => {
-  // string to number
-  const numericId = Number(id);
-  const isValidId = Number.isInteger(numericId) && numericId > 0;
-
-  if (!isValidId) {
+const getConsultationById = async (idParam) => {
+  // parseId also refuses ids above the integer column range, which made the query throw (500).
+  const numericId = parseId(idParam);
+  if (numericId === null) {
     return {
       success: false,
       statusCode: 400,
@@ -107,40 +109,83 @@ const getConsultationById = async (id) => {
   };
 };
 
-const requestUpdateConsultationStatus = async (id, status) => {
-  const numericId = Number(id);
-  const isValidId = Number.isInteger(numericId) && numericId > 0;
+// Where each dashboard status may come from (MD/kontrak-api-tahap-4.md section 5).
+// link_generated is not a target: only the bot writes it. closed and cancelled are final.
+const ALLOWED_FROM = Object.freeze({
+  pending: ["link_generated"],
+  closed: ["link_generated", "pending"],
+  cancelled: ["link_generated", "pending"],
+});
+const FINAL_STATUSES = ["closed", "cancelled"];
+const CANCEL_REASONS = ["no_message", "customer_cancelled", "duplicate"];
+const STATUS_FIELDS = ["status", "cancel_reason"];
 
-  if (!isValidId) {
+// status and cancel_reason of a PATCH body: { values } or { message }.
+// A reason goes with Batal only, so a stale reason never sits on an open consultation.
+const readStatusChange = (body) => {
+  const shapeError = checkBodyShape(body, STATUS_FIELDS);
+  if (shapeError !== null) {
+    return { message: shapeError };
+  }
+  const { status } = body;
+  // typeof first: hasOwn turns ["pending"] into the key "pending" and would let an array through.
+  if (typeof status !== "string" || !Object.hasOwn(ALLOWED_FROM, status)) {
     return {
-      success: false,
-      statusCode: 400,
-      message: "Mohon maaf, ID konsultasi tidak valid.",
+      message: "Mohon maaf, status harus pending, closed, atau cancelled.",
     };
   }
-  const validateStatus = ["pending", "link_generated", "closed", "cancelled"];
-  if (!validateStatus.includes(status)) {
+  if (status === "cancelled") {
+    if (!CANCEL_REASONS.includes(body.cancel_reason)) {
+      return {
+        message:
+          "Mohon maaf, alasan batal wajib dipilih: no_message, customer_cancelled, atau duplicate.",
+      };
+    }
+    return { values: { status, cancelReason: body.cancel_reason } };
+  }
+  if (body.cancel_reason !== undefined) {
     return {
-      success: false,
-      statusCode: 400,
-      message: "Mohon maaf, status konsultasi tidak valid.",
+      message: "Mohon maaf, alasan batal hanya dikirim untuk status cancelled.",
     };
   }
-  const updateResult = await updateConsultationStatus(numericId, status);
-  if (updateResult === null) {
-    return {
-      success: false,
-      statusCode: 404,
-      message: "Mohon maaf, data konsultasi tidak ditemukan.",
-    };
+  return { values: { status, cancelReason: null } };
+};
+
+const requestUpdateConsultationStatus = async (idParam, body, adminId) => {
+  const id = parseId(idParam);
+  if (id === null) {
+    return fail(400, "Mohon maaf, ID konsultasi tidak valid.");
+  }
+  const change = readStatusChange(body);
+  if (change.message) {
+    return fail(400, change.message);
   }
 
-  return {
-    success: true,
-    statusCode: 200,
-    message: "Status konsultasi berhasil diperbarui.",
-    data: updateResult,
-  };
+  const changed = await changeConsultationStatus({
+    id,
+    ...change.values,
+    adminId,
+    allowedFrom: ALLOWED_FROM[change.values.status],
+  });
+  if (!changed) {
+    // Read only to choose the answer; the UPDATE above already refused the change.
+    const currentStatus = await findConsultationStatus(id);
+    if (currentStatus === null) {
+      return fail(404, "Mohon maaf, data konsultasi tidak ditemukan.");
+    }
+    if (FINAL_STATUSES.includes(currentStatus)) {
+      return fail(
+        409,
+        "Mohon maaf, konsultasi ini sudah Selesai atau Batal, jadi statusnya tidak bisa diubah lagi.",
+      );
+    }
+    return fail(
+      409,
+      "Mohon maaf, status konsultasi ini baru saja berubah. Muat ulang halaman untuk melihat status terbaru.",
+    );
+  }
+  const consultation = await findConsultationById(id);
+  return succeed(200, "Status konsultasi berhasil diperbarui.", consultation);
 };
 export {
   requestConsultation,
