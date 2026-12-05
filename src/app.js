@@ -9,10 +9,13 @@ import authRoutes from "./routes/authRoutes.js";
 import healthRoutes from "./routes/healthRoutes.js";
 import statsRoutes from "./routes/statsRoutes.js";
 import navRoutes from "./routes/navRoutes.js";
+import contentRoutes from "./routes/contentRoutes.js";
+import adminRoutes from "./routes/adminRoutes.js";
 import { sendSuccess } from "./lib/respond.js";
 import notFoundHandler from "./middlewares/notFoundHandler.js";
 import errorHandler from "./middlewares/errorHandler.js";
 import requireAdmin from "./middlewares/requireAdmin.js";
+import requireOwner from "./middlewares/requireOwner.js";
 const app = express();
 
 // How many reverse proxies stand in front of the API (0 on a laptop, 1 behind nginx), so req.ip
@@ -49,6 +52,9 @@ app.use("/api/services", requireAdmin, serviceRoutes);
 app.use("/api/consultations", requireAdmin, consultationRoutes);
 app.use("/api/stats", requireAdmin, statsRoutes);
 app.use("/api/nav", requireAdmin, navRoutes);
+app.use("/api/content", requireAdmin, contentRoutes);
+// Kelola admin is owner-only: requireOwner runs after requireAdmin has found who is asking.
+app.use("/api/admins", requireAdmin, requireOwner, adminRoutes);
 app.use("/api/auth", authRoutes);
 app.get("/", (req, res) => {
   sendSuccess(res, {

@@ -127,6 +127,12 @@ const ERROR_CATALOG = Object.freeze({
     store: false,
     note: null,
   },
+  // An engineer opened an owner-only endpoint: the dashboard hides the menu, so this is a direct request
+  [ERROR_CODES.API_FORBIDDEN]: {
+    level: "warning",
+    store: false,
+    note: null,
+  },
   [ERROR_CODES.API_ROUTE_NOT_FOUND]: {
     level: "warning",
     store: false,
