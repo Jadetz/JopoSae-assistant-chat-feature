@@ -9,6 +9,9 @@ const SENSITIVE_KEYS = [
   "jid",
   "text",
   "body",
+  // Written by customers (stage 5): media captions and document names
+  "caption",
+  "fileName",
   "password",
   "token",
   "apiKey",

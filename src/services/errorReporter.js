@@ -43,13 +43,21 @@ const storeEvent = async (log, event) => {
 };
 
 // Log an error like log.error(obj, msg) does, then save it to error_events when the catalog says so.
-// fields: code (required), and when known err, conversationId, endpoint, refCode.
+// fields: code (required), and when known err, conversationId, messageId, endpoint, refCode.
+// messageId is the customer message (messages.id) the error is about, for the Live Chat link.
 // Any other field (provider_message_id, admin_id, reason) goes to the log only.
 // Returns a promise that never rejects. The bot never awaits it, so a slow database
 // cannot delay a reply.
 const reportError = (log, fields, message) => {
-  const { code, err, conversationId, endpoint, refCode, ...logOnlyFields } =
-    fields;
+  const {
+    code,
+    err,
+    conversationId,
+    messageId,
+    endpoint,
+    refCode,
+    ...logOnlyFields
+  } = fields;
   const entry = catalogEntryFor(code);
 
   // Missing values stay undefined here on purpose: pino leaves undefined keys out of the line
@@ -59,6 +67,7 @@ const reportError = (log, fields, message) => {
     code,
     ref_code: refCode,
     conversation_id: conversationId,
+    message_id: messageId,
     endpoint,
   };
   if (entry.level === "critical") {
@@ -77,6 +86,7 @@ const reportError = (log, fields, message) => {
     message: buildStoredMessage(message, err),
     refCode: refCode ?? null,
     conversationId: conversationId ?? null,
+    messageId: messageId ?? null,
     endpoint: endpoint?.slice(0, STORED_ENDPOINT_MAX_LENGTH) ?? null,
   });
 };
