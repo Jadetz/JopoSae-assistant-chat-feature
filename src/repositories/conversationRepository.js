@@ -36,7 +36,7 @@ const claimActiveConversation = async (
   WHERE contact_id = $1
   AND status = 'active'
   AND $2 < last_activity_at + make_interval(mins => $3)
-  RETURNING id, contact_id, status, current_state, selected_service_id;
+  RETURNING id, contact_id, status, current_state, selected_service_id, list_item_ids;
   `;
   const values = [contactId, sentAt, idleTimeoutMinutes];
   const result = await db.query(query, values);
@@ -70,21 +70,29 @@ const createConversation = async (contactId, sentAt, db = pool) => {
   const query = `
   INSERT INTO conversations (contact_id, started_at, last_activity_at)
   VALUES ($1, $2, $2)
-  RETURNING id, contact_id, status, current_state, selected_service_id;
+  RETURNING id, contact_id, status, current_state, selected_service_id, list_item_ids;
   `;
   const values = [contactId, sentAt];
   const result = await db.query(query, values);
   return result.rows[0];
 };
 
-const updateConversationState = async (id, currentState, selectedServiceId) => {
+// listItemIds: the ids numbered on this screen, in order (services on main_menu, FAQs on faq_list),
+// or null for a screen without a numbered list. Written with current_state in one UPDATE, so the
+// screen and its list never disagree (KEPUTUSAN entry 25).
+const updateConversationState = async (
+  id,
+  currentState,
+  selectedServiceId,
+  listItemIds,
+) => {
   const query = `
   UPDATE conversations
-  SET current_state = $2, selected_service_id  = $3
+  SET current_state = $2, selected_service_id = $3, list_item_ids = $4
   WHERE id = $1
-  RETURNING id, contact_id, status, current_state, selected_service_id; 
+  RETURNING id, contact_id, status, current_state, selected_service_id, list_item_ids;
   `;
-  const values = [id, currentState, selectedServiceId];
+  const values = [id, currentState, selectedServiceId, listItemIds];
   const result = await pool.query(query, values);
   return result.rows[0] ?? null;
 };
@@ -92,7 +100,7 @@ const updateConversationState = async (id, currentState, selectedServiceId) => {
 // The conversation this contact ended most recently, to decide whether a new one may resume it
 const findLastClosedConversation = async (contactId, db = pool) => {
   const query = `
-  SELECT id, current_state, selected_service_id, ended_at
+  SELECT id, current_state, selected_service_id, list_item_ids, ended_at
   FROM conversations
   WHERE contact_id = $1 AND status IN ('closed', 'handed_off')
   ORDER BY ended_at DESC NULLS LAST
@@ -110,15 +118,17 @@ const createResumedConversation = async (
   db = pool,
 ) => {
   const query = `
-  INSERT INTO conversations (contact_id, started_at, last_activity_at, current_state, selected_service_id, resumed_from_id)
-  VALUES ($1, $2, $2, $3, $4, $5)
-  RETURNING id, contact_id, status, current_state, selected_service_id;
+  INSERT INTO conversations (contact_id, started_at, last_activity_at, current_state, selected_service_id, list_item_ids, resumed_from_id)
+  VALUES ($1, $2, $2, $3, $4, $5, $6)
+  RETURNING id, contact_id, status, current_state, selected_service_id, list_item_ids;
   `;
+  // The customer goes on from the same screen, so the list they were shown comes along too
   const values = [
     contactId,
     sentAt,
     previous.current_state,
     previous.selected_service_id,
+    previous.list_item_ids,
     previous.id,
   ];
   const result = await db.query(query, values);
