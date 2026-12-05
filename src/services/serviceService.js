@@ -10,22 +10,13 @@ import {
 } from "../repositories/serviceRepository.js";
 import {
   parseId,
-  isPlainObject,
-  findUnknownField,
+  checkBodyShape,
+  isIdList,
+  isSameIdSet,
   readText,
   readTimestamp,
 } from "../lib/requestInput.js";
-
-// Every function below answers { success, statusCode, message, data }
-// for sendServiceResult in respond.js.
-const fail = (statusCode, message) => ({ success: false, statusCode, message });
-
-const succeed = (statusCode, message, data) => ({
-  success: true,
-  statusCode,
-  message,
-  data,
-});
+import { fail, succeed } from "../lib/serviceResult.js";
 
 // ---- Read
 
@@ -74,18 +65,6 @@ const INVALID_TIMESTAMP_MESSAGE =
   "Mohon maaf, waktu perubahan terakhir (expected_updated_at) tidak valid.";
 const INVALID_ACTIVE_MESSAGE =
   "Mohon maaf, status aktif harus bernilai true atau false.";
-
-// Every write body must be a JSON object holding only its allowed keys.
-// Returns the message to send back, or null when the shape is fine.
-const checkBodyShape = (body, allowedFields) => {
-  if (!isPlainObject(body)) {
-    return "Mohon maaf, data yang dikirim harus berupa objek JSON.";
-  }
-  if (findUnknownField(body, allowedFields) !== null) {
-    return "Mohon maaf, data yang dikirim berisi kolom yang tidak dikenal.";
-  }
-  return null;
-};
 
 // name, summary, and description of a create or edit body: { values } or { message }.
 const readServiceText = (body) => {
@@ -240,27 +219,13 @@ const setServiceActive = async (idParam, body, adminId) => {
 
 const ORDER_FIELDS = ["ids"];
 
-// True when ids holds every current id exactly once, and nothing else.
-const isSameIdSet = (ids, currentIds) => {
-  const uniqueIds = new Set(ids);
-  return (
-    uniqueIds.size === ids.length &&
-    ids.length === currentIds.length &&
-    currentIds.every((id) => uniqueIds.has(id))
-  );
-};
-
 const reorderServices = async (body, adminId) => {
   const shapeError = checkBodyShape(body, ORDER_FIELDS);
   if (shapeError !== null) {
     return fail(400, shapeError);
   }
   const { ids } = body;
-  const isIdList =
-    Array.isArray(ids) &&
-    ids.length > 0 &&
-    ids.every((id) => Number.isInteger(id) && id > 0);
-  if (!isIdList) {
+  if (!isIdList(ids)) {
     return fail(400, "Mohon maaf, ids harus berupa daftar ID layanan.");
   }
 

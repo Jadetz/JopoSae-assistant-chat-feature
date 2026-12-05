@@ -5,7 +5,7 @@ import {
   requestUpdateConsultationStatus,
 } from "../services/consultationService.js";
 import ERROR_CODES from "../lib/errorCodes.js";
-import { sendError, sendSuccess } from "../lib/respond.js";
+import { sendError, sendSuccess, sendServiceResult } from "../lib/respond.js";
 
 // Services report a failure as { success: false, statusCode?, message };
 // only this HTTP layer turns it into an error code.
@@ -81,17 +81,14 @@ const handleGetConsultationById = async (req, res) => {
   });
 };
 
+// req.admin comes from requireAdmin; it is stamped as status_updated_by.
 const handleUpdateConsultationStatus = async (req, res) => {
-  const { id } = req.params;
-  const { status } = req.body ?? {};
-  const result = await requestUpdateConsultationStatus(id, status);
-  if (!result.success) {
-    return sendServiceFailure(res, result);
-  }
-  return sendSuccess(res, {
-    message: result.message,
-    data: result.data,
-  });
+  const result = await requestUpdateConsultationStatus(
+    req.params.id,
+    req.body,
+    req.admin.id,
+  );
+  return sendServiceResult(res, result);
 };
 export {
   handleCreateConsultation,

@@ -54,7 +54,13 @@ const deleteSessionByTokenHash = async (tokenHash, db = pool) => {
   const result = await db.query(query, [tokenHash]);
   return result.rows[0]?.admin_id ?? null;
 };
+// Revoke: every session of the admin at once, inside the revoke transaction.
+const deleteAllSessionsOf = async (adminId, db) => {
+  await db.query("DELETE FROM admin_sessions WHERE admin_id = $1;", [adminId]);
+};
+
 export {
+  deleteAllSessionsOf,
   deleteExpiredSessions,
   createSession,
   findActiveSessionByTokenHash,
