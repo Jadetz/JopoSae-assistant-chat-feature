@@ -241,7 +241,16 @@ const findTimeoutsUsed = async (days) => {
   return result.rows;
 };
 
+// Sidebar "N aktif" on Percakapan: sessions the bot is still in
+const countActiveConversations = async () => {
+  const result = await pool.query(
+    "SELECT count(*)::int AS count FROM conversations WHERE status = 'active';",
+  );
+  return result.rows[0].count;
+};
+
 export {
+  countActiveConversations,
   findConversationById,
   findActiveConversationByContactId,
   createConversation,
