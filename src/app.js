@@ -11,6 +11,7 @@ import statsRoutes from "./routes/statsRoutes.js";
 import navRoutes from "./routes/navRoutes.js";
 import contentRoutes from "./routes/contentRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
+import chatRoutes from "./routes/chatRoutes.js";
 import { sendSuccess } from "./lib/respond.js";
 import notFoundHandler from "./middlewares/notFoundHandler.js";
 import errorHandler from "./middlewares/errorHandler.js";
@@ -53,6 +54,7 @@ app.use("/api/consultations", requireAdmin, consultationRoutes);
 app.use("/api/stats", requireAdmin, statsRoutes);
 app.use("/api/nav", requireAdmin, navRoutes);
 app.use("/api/content", requireAdmin, contentRoutes);
+app.use("/api/chats", requireAdmin, chatRoutes);
 // Kelola admin is owner-only: requireOwner runs after requireAdmin has found who is asking.
 app.use("/api/admins", requireAdmin, requireOwner, adminRoutes);
 app.use("/api/auth", authRoutes);

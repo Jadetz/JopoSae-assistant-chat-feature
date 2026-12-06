@@ -1,6 +1,7 @@
 import { countWaitingConsultations } from "../repositories/statsRepository.js";
 import { countUnresolvedCriticalCodes } from "../repositories/errorEventRepository.js";
 import { countNewContentChanges } from "./contentService.js";
+import { countActiveConversations } from "../repositories/conversationRepository.js";
 
 // The Kesehatan error list shows 24 hours, so every code the badge counts can be found and checked there.
 
@@ -13,6 +14,7 @@ const getBadges = async (adminId) => {
   const criticalUnresolved =
     await countUnresolvedCriticalCodes(ERROR_WINDOW_HOURS);
   const newChanges = await countNewContentChanges(adminId);
+  const activeConversations = await countActiveConversations();
   return {
     message: "Penanda menu berhasil diambil.",
     data: {
@@ -20,6 +22,7 @@ const getBadges = async (adminId) => {
       critical_unresolved: criticalUnresolved,
       faq_new: newChanges.faq,
       service_new: newChanges.service,
+      active_conversations: activeConversations,
     },
   };
 };

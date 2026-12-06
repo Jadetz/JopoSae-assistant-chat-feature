@@ -7,6 +7,7 @@ const pingDatabase = async () => {
 
 // Kesehatan "data perlu dicek": content the bot cannot show properly.
 // The bot only shows FAQs of a service, so an active FAQ without a service never appears.
+// contacts_lid: customers WhatsApp gave no phone number for (stage 5), so nobody can call them.
 const findDataChecks = async () => {
   const query = `
   SELECT
@@ -23,7 +24,10 @@ const findDataChecks = async () => {
     (SELECT count(*)
       FROM faqs
       WHERE is_active
-        AND service_id IS NULL)::integer AS faqs_without_service;
+        AND service_id IS NULL)::integer AS faqs_without_service,
+    (SELECT count(*)
+      FROM contacts
+      WHERE whatsapp_id_kind = 'lid')::integer AS contacts_lid;
   `;
   const result = await pool.query(query);
   return result.rows[0];
