@@ -1,4 +1,7 @@
 import {
+  findContactCardById,
+  findContactIdOfConversation,
+  findMessageById,
   findContactCards,
   countContactCards,
   searchContactCards,
@@ -308,4 +311,34 @@ const listMessages = async (contactIdParam, query) => {
   });
 };
 
-export { listContacts, searchContacts, getContactDetail, listMessages };
+// Live chat events (kontrak section 6) carry the same card and message shapes as REST, so the
+// dashboard has one way to read them. null when the row is gone by the time the event is built.
+const getMessageEvent = async (messageId) => {
+  const row = await findMessageById(messageId);
+  if (row === null) {
+    return null;
+  }
+  const card = await findContactCardById(row.contact_id);
+  return {
+    message: toMessage(row),
+    contact: card === null ? null : toCard(card),
+  };
+};
+
+const getCardOfConversation = async (conversationId) => {
+  const contactId = await findContactIdOfConversation(conversationId);
+  if (contactId === null) {
+    return null;
+  }
+  const card = await findContactCardById(contactId);
+  return card === null ? null : toCard(card);
+};
+
+export {
+  listContacts,
+  searchContacts,
+  getContactDetail,
+  listMessages,
+  getMessageEvent,
+  getCardOfConversation,
+};

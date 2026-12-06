@@ -12,6 +12,7 @@ import {
   deleteAdmin,
 } from "../repositories/adminRepository.js";
 import { deleteAllSessionsOf } from "../repositories/adminSessionRepository.js";
+import { disconnectAdmin } from "../realtime/socketRegistry.js";
 import { isInvitableEmail } from "../lib/googleAccountFilter.js";
 import { parseId, checkBodyShape } from "../lib/requestInput.js";
 import { fail, succeed } from "../lib/serviceResult.js";
@@ -112,7 +113,7 @@ const revokeAdmin = async (idParam, ownerId) => {
     );
   }
 
-  return withTransaction(async (client) => {
+  const result = await withTransaction(async (client) => {
     // Owners first, then the target, always in this order (see lockActiveOwners).
     const owners = await lockActiveOwners(client);
     const target = await lockAdminById(id, client);
@@ -134,6 +135,11 @@ const revokeAdmin = async (idParam, ownerId) => {
     log.info({ admin_id: id, by_admin_id: ownerId }, "Admin access revoked");
     return succeed(200, "Akses admin berhasil dicabut.", { id });
   });
+  // After COMMIT only: a revoke that rolled back must not cut the admin off
+  if (result.success) {
+    disconnectAdmin(id);
+  }
+  return result;
 };
 
 const cancelInvitation = async (idParam, ownerId) => {

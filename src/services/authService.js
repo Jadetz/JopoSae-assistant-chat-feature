@@ -15,6 +15,7 @@ import {
 import { isAllowedGoogleAccount } from "../lib/googleAccountFilter.js";
 import ERROR_CODES from "../lib/errorCodes.js";
 import { reportError } from "./errorReporter.js";
+import { disconnectSession } from "../realtime/socketRegistry.js";
 const log = logger.child({
   component: "auth",
 });
@@ -160,9 +161,11 @@ const logoutSession = async (token) => {
   if (typeof token !== "string" || token === "") {
     return;
   }
-  const adminId = await deleteSessionByTokenHash(hashSessionToken(token));
-  if (adminId) {
-    log.info({ admin_id: adminId }, "Admin signed out");
+  const session = await deleteSessionByTokenHash(hashSessionToken(token));
+  if (session) {
+    // Live chat sockets opened with this login close too; other logins of the admin stay
+    disconnectSession(session.id);
+    log.info({ admin_id: session.admin_id }, "Admin signed out");
   }
 };
 export { loginWithGoogle, logoutSession };
