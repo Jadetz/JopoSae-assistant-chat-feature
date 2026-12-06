@@ -13,6 +13,7 @@ import contentRoutes from "./routes/contentRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
 import chatRoutes from "./routes/chatRoutes.js";
 import { sendSuccess } from "./lib/respond.js";
+import { allowedOrigins } from "./lib/allowedOrigins.js";
 import notFoundHandler from "./middlewares/notFoundHandler.js";
 import errorHandler from "./middlewares/errorHandler.js";
 import requireAdmin from "./middlewares/requireAdmin.js";
@@ -32,11 +33,6 @@ if (!/^\d+$/.test(trustProxyValue)) {
 const trustProxyHops = Number(trustProxyValue);
 app.set("trust proxy", trustProxyHops === 0 ? false : trustProxyHops);
 
-// Comma-separated list in DASHBOARD_ORIGIN. Empty means no other origin is allowed
-const allowedOrigins = (process.env.DASHBOARD_ORIGIN || "")
-  .split(",")
-  .map((origin) => origin.trim())
-  .filter(Boolean);
 // middleware
 app.use(
   cors({

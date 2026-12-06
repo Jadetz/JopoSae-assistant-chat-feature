@@ -44,15 +44,31 @@ const touchSession = async (sessionId, db = pool) => {
   await db.query(query, [sessionId]);
 };
 
-// Logout. Returns the admin_id of the deleted row, or null when there was none.
+// Logout. Returns { id, admin_id } of the deleted row, or null when there was none.
+// The id tells the socket server which dashboards to disconnect.
 const deleteSessionByTokenHash = async (tokenHash, db = pool) => {
   const query = `
   DELETE FROM admin_sessions
   WHERE token_hash = $1
-  RETURNING admin_id;
+  RETURNING id, admin_id;
   `;
   const result = await db.query(query, [tokenHash]);
-  return result.rows[0]?.admin_id ?? null;
+  return result.rows[0] ?? null;
+};
+
+// The 60-second socket recheck: which of these sessions are still live, by the same rule
+// as findActiveSessionByTokenHash. Sockets whose id is missing from the answer get disconnected.
+const findLiveSessionIds = async (sessionIds, db = pool) => {
+  const query = `
+  SELECT s.id
+  FROM admin_sessions AS s
+  JOIN admins AS a ON a.id = s.admin_id
+  WHERE s.id = ANY($1::int[])
+  AND s.expires_at > now()
+  AND a.revoked_at IS NULL;
+  `;
+  const result = await db.query(query, [sessionIds]);
+  return result.rows.map((row) => row.id);
 };
 // Revoke: every session of the admin at once, inside the revoke transaction.
 const deleteAllSessionsOf = async (adminId, db) => {
@@ -66,4 +82,5 @@ export {
   findActiveSessionByTokenHash,
   touchSession,
   deleteSessionByTokenHash,
+  findLiveSessionIds,
 };

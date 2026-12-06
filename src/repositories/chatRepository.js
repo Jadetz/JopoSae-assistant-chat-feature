@@ -90,6 +90,26 @@ const searchContactCards = async ({ digits, namePattern, limit }) => {
   return result.rows;
 };
 
+// One card, for a live chat event. The join hands contact_id to the last_session subquery,
+// so PostgreSQL reads only this contact's conversations.
+const findContactCardById = async (contactId) => {
+  const query = `
+  WITH ${LAST_SESSION}
+  ${CARD_SELECT}
+  WHERE ct.id = $1;
+  `;
+  const result = await pool.query(query, [contactId]);
+  return result.rows[0] ?? null;
+};
+
+const findContactIdOfConversation = async (conversationId) => {
+  const result = await pool.query(
+    "SELECT contact_id FROM conversations WHERE id = $1;",
+    [conversationId],
+  );
+  return result.rows[0]?.contact_id ?? null;
+};
+
 const findContactById = async (contactId) => {
   const result = await pool.query(
     "SELECT id, display_name, whatsapp_number, whatsapp_id_kind FROM contacts WHERE id = $1;",
@@ -141,6 +161,7 @@ const findIdleTimeoutMinutes = async () => {
 
 const MESSAGE_SELECT = `
   SELECT
+    c.contact_id,
     m.id, m.conversation_id, m.direction, m.message_type, m.body, m.created_at,
     m.reply_kind, m.reply_source, m.send_status,
     m.media_status, m.media_size_bytes, m.media_file_name, m.media_deleted_at,
@@ -169,6 +190,14 @@ const findMessagesOfContact = async ({ contactId, before, after, limit }) => {
   return result.rows;
 };
 
+// One message with its contact_id, for a live chat event
+const findMessageById = async (messageId) => {
+  const result = await pool.query(`${MESSAGE_SELECT} WHERE m.id = $1;`, [
+    messageId,
+  ]);
+  return result.rows[0] ?? null;
+};
+
 // Whether the contact has any message older than messageId (for has_more_before)
 const hasOlderMessage = async (contactId, messageId) => {
   const result = await pool.query(
@@ -183,6 +212,9 @@ const hasOlderMessage = async (contactId, messageId) => {
 };
 
 export {
+  findContactCardById,
+  findContactIdOfConversation,
+  findMessageById,
   findContactCards,
   countContactCards,
   searchContactCards,

@@ -6,13 +6,16 @@ import { reportError } from "./services/errorReporter.js";
 const { Pool } = PG;
 const log = logger.child({ component: "db" });
 
-const pool = new Pool({
+// Shared with the live chat listener, which needs its own connection outside the pool
+const connectionConfig = {
   host: process.env.DB_HOST,
   port: Number(process.env.DB_PORT) || 5432,
   user: process.env.DB_USER,
   password: process.env.DB_PASSWORD || "",
   database: process.env.DB_NAME,
-});
+};
+
+const pool = new Pool(connectionConfig);
 
 // errorReporter imports a repository that imports this file: a circular import.
 // It is safe because reportError is only called here when the pool reports an error,
@@ -53,4 +56,4 @@ const withAdminTransaction = (adminId, work) =>
   });
 
 export default pool;
-export { withTransaction, withAdminTransaction };
+export { connectionConfig, withTransaction, withAdminTransaction };
