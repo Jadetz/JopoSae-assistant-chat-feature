@@ -63,7 +63,7 @@ const handlePreviewCleanup = async (req, res) => {
 
 // POST /api/media/cleanup: owner and engineer alike. Who did it comes from the session.
 const handleRunCleanup = async (req, res) => {
-  const result = await runCleanup(req.body, req.admin.id);
+  const result = await runCleanup(req.body, req.admin);
   return sendServiceResult(res, result);
 };
 

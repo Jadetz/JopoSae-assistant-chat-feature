@@ -8,6 +8,8 @@
     "start": "cross-env LOG_SOURCE=api node src/server.js",
     "bot": "cross-env LOG_SOURCE=bot node src/bot.js",
     "bot:dev": "cross-env LOG_SOURCE=bot node src/bot.js | pino-pretty",
+    "db:backup": "cross-env LOG_SOURCE=api node scripts/backupDatabase.js",
+    "db:migrate": "cross-env LOG_SOURCE=api node scripts/migrateDatabase.js",
     "lint": "eslint ."
   },
   "keywords": [],

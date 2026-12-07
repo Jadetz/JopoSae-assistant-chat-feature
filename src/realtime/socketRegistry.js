@@ -5,6 +5,8 @@
 const ADMINS_ROOM = "admins";
 
 let io = null;
+// True while the API hears no live chat news from the database (liveChatListener.js)
+let liveDown = false;
 
 const setSocketServer = (server) => {
   io = server;
@@ -17,6 +19,22 @@ const sessionRoom = (sessionId) => `session:${sessionId}`;
 const emitToAdmins = (event, payload) => {
   io?.to(ADMINS_ROOM).emit(event, payload);
 };
+
+// The socket itself still works then, so without this the dashboard would keep saying "Live".
+const markLiveDown = () => {
+  if (!liveDown) {
+    liveDown = true;
+    emitToAdmins("live:down", {});
+  }
+};
+
+// Back again: resync makes every dashboard load what it missed
+const markLiveUp = () => {
+  liveDown = false;
+  emitToAdmins("resync", {});
+};
+
+const isLiveDown = () => liveDown;
 
 // Logout: only the dashboards opened with that one login session
 const disconnectSession = (sessionId) => {
@@ -34,6 +52,9 @@ export {
   sessionRoom,
   setSocketServer,
   emitToAdmins,
+  markLiveDown,
+  markLiveUp,
+  isLiveDown,
   disconnectSession,
   disconnectAdmin,
 };

@@ -11,6 +11,7 @@ import {
 import {
   ADMINS_ROOM,
   adminRoom,
+  isLiveDown,
   sessionRoom,
   setSocketServer,
 } from "./socketRegistry.js";
@@ -104,6 +105,10 @@ const startSocketServer = (httpServer) => {
       adminRoom(socket.data.adminId),
       sessionRoom(socket.data.sessionId),
     ]);
+    // This dashboard came after the announcement
+    if (isLiveDown()) {
+      socket.emit("live:down", {});
+    }
     log.debug({ admin_id: socket.data.adminId }, "Dashboard socket connected");
   });
 

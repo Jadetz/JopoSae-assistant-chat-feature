@@ -23,9 +23,12 @@ const ERROR_CODES = Object.freeze({
   // Media (stage 5)
   MEDIA_DISK_LOW: "media.disk_low",
   MEDIA_DOWNLOAD_FAILED: "media.download_failed",
+  // Live chat (API)
+  LIVE_LISTENER_DOWN: "live.listener_down",
   // Background jobs
   SWEEPER_FAILED: "sweeper.failed",
   HEARTBEAT_FAILED: "heartbeat.failed",
+  BACKUP_FAILED: "backup.failed",
   // Database
   DB_POOL_ERROR: "db.pool_error",
   DB_ERROR_EVENT_WRITE_FAILED: "db.error_event_write_failed",

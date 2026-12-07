@@ -59,6 +59,18 @@ const ERROR_CATALOG = Object.freeze({
     store: true,
     note: "Server tidak bisa mengambil kunci verifikasi dari Google, jadi semua login Google gagal. Cek koneksi internet dan DNS server ke www.googleapis.com.",
   },
+  // New messages stop appearing on the dashboard, and an admin cannot tell that from a quiet day
+  [ERROR_CODES.LIVE_LISTENER_DOWN]: {
+    level: "critical",
+    store: true,
+    note: "API tidak tersambung ke kabar live chat dari database selama 1 menit atau lebih. Bot tetap membalas dan pesan tetap tersimpan, tetapi tidak muncul sendiri di Percakapan. API mencoba lagi sendiri. Kalau terus berulang, cek database dan log API.",
+  },
+  // Nobody misses a backup until the day it is needed
+  [ERROR_CODES.BACKUP_FAILED]: {
+    level: "critical",
+    store: true,
+    note: "Backup database gagal dibuat. Cek ruang disk, isi BACKUP_DIR, dan apakah pg_dump terpasang, lalu jalankan npm run db:backup sampai berhasil.",
+  },
 
   // Warning, stored
   [ERROR_CODES.BOT_MESSAGE_SAVE_FAILED]: {

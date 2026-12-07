@@ -25,11 +25,12 @@ const buildStoredMessage = (message, err) => {
   return scrubMessage(message);
 };
 
-// Never rejects: a failed insert is only logged, through the plain logger and not through
+// Returns whether the event was saved. Never rejects: a failed insert is only logged, through the plain logger and not through
 // reportError, so a dead database cannot start a loop of reports about failed reports.
 const storeEvent = async (log, event) => {
   try {
     await recordErrorEvent(event);
+    return true;
   } catch (writeError) {
     log.warn(
       {
@@ -39,6 +40,7 @@ const storeEvent = async (log, event) => {
       },
       "Failed to store error event",
     );
+    return false;
   }
 };
 
@@ -46,7 +48,7 @@ const storeEvent = async (log, event) => {
 // fields: code (required), and when known err, conversationId, messageId, endpoint, refCode.
 // messageId is the customer message (messages.id) the error is about, for the Live Chat link.
 // Any other field (provider_message_id, admin_id, reason) goes to the log only.
-// Returns a promise that never rejects. The bot never awaits it, so a slow database
+// Returns a promise of whether the event is in error_events; it never rejects. The bot never awaits it, so a slow database
 // cannot delay a reply.
 const reportError = (log, fields, message) => {
   const {
@@ -77,7 +79,7 @@ const reportError = (log, fields, message) => {
   }
 
   if (!entry.store) {
-    return Promise.resolve();
+    return Promise.resolve(false);
   }
   return storeEvent(log, {
     source: process.env.LOG_SOURCE,
