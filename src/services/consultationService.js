@@ -31,12 +31,16 @@ const STATUSES = ["pending", "link_generated", "closed", "cancelled"];
 
 const { checkAfterMinutes, lateAfterMinutes } = consultationConfig;
 
-// "late" (Terlambat), "check" (Perlu dicek), or null. waitingMinutes is null once there is news.
-const attentionFor = (waitingMinutes) => {
-  if (waitingMinutes === null || waitingMinutes < checkAfterMinutes) {
+// "late" (Terlambat), "check" (Perlu dicek), or null. waiting_minutes is null once there is news.
+// A customer who asks again does not have to wait for the first limit.
+const attentionFor = ({ waiting_minutes: waiting, asked_again_at: asked }) => {
+  if (waiting === null) {
     return null;
   }
-  return waitingMinutes < lateAfterMinutes ? "check" : "late";
+  if (waiting >= lateAfterMinutes) {
+    return "late";
+  }
+  return waiting >= checkAfterMinutes || asked !== null ? "check" : null;
 };
 
 // The shape the dashboard gets. The full number is taken out here and replaced by the masked one.
@@ -45,7 +49,7 @@ const toConsultation = ({ whatsapp_number, whatsapp_id_kind, ...row }) => ({
   masked_number: maskNumber(whatsapp_number, whatsapp_id_kind),
   id_kind: whatsapp_id_kind,
   source: row.created_by === null ? "bot" : "admin",
-  attention: attentionFor(row.waiting_minutes),
+  attention: attentionFor(row),
 });
 
 // The first line is the creation, which is not an event: its status is what the first change
@@ -75,7 +79,11 @@ const loadDetail = async (id) => {
   const events = await findStatusEvents(id);
   return {
     ...toConsultation(row),
-    wa_text: buildConsultationText(row.service_name, row.ref_code),
+    wa_text: buildConsultationText(
+      row.service_name,
+      row.ref_code,
+      row.question,
+    ),
     history: buildHistory(row, events),
   };
 };
@@ -170,7 +178,13 @@ const createManualConsultation = async (body, adminId) => {
       );
     }
     const created = await createWithRefCode(
-      { conversationId, serviceId, status: "pending", createdBy: adminId },
+      {
+        conversationId,
+        serviceId,
+        status: "pending",
+        createdBy: adminId,
+        question: null,
+      },
       client,
     );
     return succeed(201, "Konsultasi berhasil dibuat.", created);

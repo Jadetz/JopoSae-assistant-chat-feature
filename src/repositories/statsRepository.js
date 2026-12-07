@@ -21,7 +21,8 @@ const findPeriodBounds = async (days) => {
 // Conversations of the period, by started_at.
 // finished = closed + handed_off; active = still running.
 // handed_off splits in two: waiting = a consultation of that conversation still has no news,
-// checked = none does (an admin has seen them all).
+// checked = none does (an admin has seen them all). A conversation that only got the link of an
+// earlier one sent again has no consultation of its own, so it follows that customer's earlier ones.
 // handed_off_after_bot: handed_off, resumed from a conversation the bot had closed.
 const findConversationCounts = async (start) => {
   const query = `
@@ -38,8 +39,20 @@ const findConversationCounts = async (start) => {
   LEFT JOIN conversations prev ON prev.id = c.resumed_from_id
   CROSS JOIN LATERAL (
     SELECT EXISTS (
-      SELECT 1 FROM consultation_requests cr
-      WHERE cr.conversation_id = c.id AND cr.status = 'link_generated'
+      SELECT 1
+      FROM consultation_requests cr
+      JOIN conversations source ON source.id = cr.conversation_id
+      WHERE cr.status = 'link_generated'
+        AND source.contact_id = c.contact_id
+        AND (
+          source.id = c.id
+          OR (
+            cr.created_at <= c.handed_off_at
+            AND NOT EXISTS (
+              SELECT 1 FROM consultation_requests own WHERE own.conversation_id = c.id
+            )
+          )
+        )
     ) AS found
   ) AS waiting
   WHERE c.started_at >= $1;

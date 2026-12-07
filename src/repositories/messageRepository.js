@@ -66,6 +66,68 @@ const insertOutboundMessage = async (message) => {
   return result.rows[0].id;
 };
 
+// The bot's newest message in a conversation: { reply_kind, reply_source, send_status } or null
+const findLastReply = async (conversationId) => {
+  const result = await pool.query(
+    `SELECT reply_kind, reply_source, send_status
+     FROM messages
+     WHERE conversation_id = $1 AND direction = 'outbound'
+     ORDER BY id DESC
+     LIMIT 1;`,
+    [conversationId],
+  );
+  return result.rows[0] ?? null;
+};
+
+// asked: the customer message right before a reply that said "belum ada di daftar". word_rule
+// leaves out wrong menu numbers, which get the same reply_kind from the menu rules.
+const UNANSWERED_FROM = `
+  FROM messages AS reply
+  CROSS JOIN LATERAL (
+    SELECT id, body, created_at
+    FROM messages
+    WHERE conversation_id = reply.conversation_id
+      AND direction = 'inbound'
+      AND id < reply.id
+    ORDER BY id DESC
+    LIMIT 1
+  ) AS asked
+  WHERE reply.reply_kind = 'not_in_list'
+    AND reply.reply_source = 'word_rule'
+    AND asked.body IS NOT NULL`;
+
+// The last unanswered question of a conversation, or null. Only since the last consultation link:
+// an older question already went along with that one.
+const findLastUnansweredQuestion = async (conversationId, db) => {
+  const query = `
+  SELECT asked.body
+  ${UNANSWERED_FROM}
+    AND reply.conversation_id = $1
+    AND reply.id > COALESCE(
+      (SELECT max(id) FROM messages WHERE conversation_id = $1 AND reply_kind = 'consult_link'),
+      0
+    )
+  ORDER BY reply.id DESC
+  LIMIT 1;
+  `;
+  const result = await db.query(query, [conversationId]);
+  return result.rows[0]?.body ?? null;
+};
+
+// Unanswered questions since a moment, newest first: { body, created_at }. DISTINCT, because two
+// quick messages can be saved before both replies, and then both replies point at the second one.
+const findUnansweredQuestions = async (since, maxRows) => {
+  const query = `
+  SELECT DISTINCT asked.id, asked.body, asked.created_at
+  ${UNANSWERED_FROM}
+    AND reply.created_at >= $1
+  ORDER BY asked.id DESC
+  LIMIT $2;
+  `;
+  const result = await pool.query(query, [since, maxRows]);
+  return result.rows;
+};
+
 // The three writes below only touch a row that is still 'pending', so a late download can never
 // overwrite a row the sweeper already marked failed (or an admin deleted). They return false
 // when the row was no longer pending.
@@ -241,6 +303,9 @@ export {
   markMediaDeleted,
   insertInboundMessage,
   insertOutboundMessage,
+  findLastReply,
+  findLastUnansweredQuestion,
+  findUnansweredQuestions,
   markMediaStored,
   markMediaStatus,
   sumContactMediaBytesSince,

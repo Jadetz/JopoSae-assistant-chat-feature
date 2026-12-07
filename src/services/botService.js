@@ -7,11 +7,17 @@ import {
   findActiveFaqsByServiceId,
   findActiveFaqForService,
 } from "../repositories/faqsRepository.js";
-import { requestConsultationLink } from "./consultationLinkService.js";
+import { findKeyword } from "../lib/messageClassifier.js";
+import {
+  requestConsultationLink,
+  workingHoursText,
+} from "./consultationLinkService.js";
+import { buildWordReply } from "./wordReplyService.js";
 
 // Each show* function saves where the customer is now, then returns the text to send.
-// buildReply returns { text, kind }: kind is the reply_kind stored with the reply (KEPUTUSAN 28),
-// the main content of the message, so the live chat can tell what the bot answered.
+// buildReply returns { text, kind, source }: kind is the reply_kind stored with the reply (KEPUTUSAN
+// 28), the main content of the message, so the live chat can tell what the bot answered. source is
+// who picked it: the menu rules here, or the word rules in wordReplyService.js.
 // A screen with a numbered list also saves the ids behind the numbers (list_item_ids), so a
 // later "3" means the third item the customer was shown, whatever the dashboard changed since.
 
@@ -49,7 +55,7 @@ const showMainMenu = async (conversation) => {
     ${summary} \n`;
   });
   return [
-    "👋🏻Halo! Selamat datang di *JopoSae Labs Digital Platform*.",
+    "👋🏻Halo! Selamat datang di *JopoSae Labs Digital Platform*. Anda sedang mengobrol dengan asisten otomatis kami.",
     "",
     "*JopoSae Labs Digital Platform* adalah platform digital yang menyediakan solusi untuk kebutuhan pengelolaan layanan dan transaksi.",
     "",
@@ -58,6 +64,7 @@ const showMainMenu = async (conversation) => {
     ...lines,
     `*Ketik angka 1–${services.length} untuk memilih layanan.*`,
     "_Ketik layanan untuk kembali ke menu utama._",
+    "_Ketik admin untuk konsultasi._",
   ].join("\n");
 };
 
@@ -130,18 +137,22 @@ const showFaqList = async (conversation, service, faqs) => {
     "",
     "*Silakan balas dengan nomor pertanyaan*",
     "_Ketik layanan untuk kembali ke menu utama._",
+    "_Ketik admin untuk konsultasi._",
   ].join("\n");
 };
 
+// service: the one on screen, or null when the customer is not looking at one
 const showConsultation = async (conversation, service) => {
-  const { link, refCode } = await requestConsultationLink(
-    conversation.id,
+  const { link, refCode, serviceName } = await requestConsultationLink(
+    conversation,
     service,
   );
   // main_menu without a list: the menu was not shown here, so a "1" after this gets the menu first
   await updateConversationState(conversation.id, "main_menu", null, null);
   return [
-    `Baik, Anda akan diarahkan ke admin JopoSae untuk konsultasi mengenai *${service.name}*.`,
+    serviceName === null
+      ? "Baik, Anda akan diarahkan ke admin JopoSae untuk konsultasi umum."
+      : `Baik, Anda akan diarahkan ke admin JopoSae untuk konsultasi mengenai *${serviceName}*.`,
     "",
     "Silakan klik tautan berikut untuk menghubungi admin kami:",
     link,
@@ -149,6 +160,8 @@ const showConsultation = async (conversation, service) => {
     "Pesan konsultasi sudah disiapkan. Setelah WhatsApp terbuka, silakan tekan *Kirim* untuk memulai percakapan dengan admin kami.",
     "",
     `Kode konsultasi Anda: *${refCode}*. Mohon jangan hapus kode ini dari pesan, supaya admin kami bisa menemukan chat Anda.`,
+    "",
+    workingHoursText(),
     "",
     "_Ketik layanan untuk kembali ke menu utama._",
   ].join("\n");
@@ -162,8 +175,16 @@ const showSessionEnded = async (conversation) =>
     await showMainMenu(conversation),
   ].join("\n");
 
-// A reply and its reply_kind
-const reply = (kind, text) => ({ text, kind });
+const reply = (kind, text) => ({ text, kind, source: "menu_rule" });
+
+// The service whose screen the customer is on, or null. One that was switched off since counts as
+// none: a new consultation should not be about a service we no longer offer.
+const findServiceOnScreen = async (conversation) => {
+  if (conversation.current_state === "main_menu") {
+    return null;
+  }
+  return (await findActiveById(conversation.selected_service_id)) ?? null;
+};
 
 // Wrong choice: say so, then show the same screen again.
 // A resumed conversation goes back to the main menu instead, the customer may not remember the old screen.
@@ -183,8 +204,30 @@ const buildReply = async (incoming, session) => {
   const text = (incoming.text ?? "").trim().toLowerCase();
   const { conversation, origin } = session;
 
-  if (text === "layanan") {
+  const keyword = findKeyword(text);
+  if (keyword === "layanan") {
     return reply("main_menu", await showMainMenu(conversation));
+  }
+  if (keyword === "admin") {
+    return reply(
+      "consult_link",
+      await showConsultation(
+        conversation,
+        await findServiceOnScreen(conversation),
+      ),
+    );
+  }
+
+  // Words go to the word rules. What is left below has no letters: a number from the menu, or a
+  // lone emoji, which gets the same answer as a wrong number.
+  if (/\p{L}/u.test(text)) {
+    const wordReply = await buildWordReply(text, session);
+    if (wordReply !== null) {
+      return wordReply;
+    }
+    return origin === "resumed" || origin === "returning"
+      ? reply("fallback", await showSessionEnded(conversation))
+      : reply("main_menu", await showMainMenu(conversation));
   }
 
   // Back after a long time: the old screen is too old to answer from
@@ -192,8 +235,8 @@ const buildReply = async (incoming, session) => {
     return reply("fallback", await showSessionEnded(conversation));
   }
 
-  // Anything that is not a number from the menu the customer was shown gets the menu,
-  // including the first message of a new conversation (no menu has been shown yet)
+  // A number that is not in the menu the customer was shown gets the menu, and so does one
+  // typed before any menu was shown
   if (conversation.current_state === "main_menu") {
     const serviceId = pickListedId(conversation, text);
     if (serviceId === null) {

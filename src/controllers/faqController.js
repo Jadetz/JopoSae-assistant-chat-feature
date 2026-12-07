@@ -5,6 +5,7 @@ import {
   updateFaq,
   setFaqActive,
   reorderFaqs,
+  listUnansweredQuestions,
 } from "../services/faqService.js";
 import { sendServiceResult } from "../lib/respond.js";
 
@@ -13,6 +14,9 @@ const handleGetFaqs = async (req, res) => {
   const result = await listFaqs();
   return sendServiceResult(res, result);
 };
+
+const handleGetUnansweredQuestions = async (req, res) =>
+  sendServiceResult(res, await listUnansweredQuestions(req.query.period));
 
 const handleGetFaq = async (req, res) => {
   const result = await getFaq(req.params.id);
@@ -41,6 +45,7 @@ const handleReorderFaqs = async (req, res) => {
 
 export {
   handleGetFaqs,
+  handleGetUnansweredQuestions,
   handleGetFaq,
   handleCreateFaq,
   handleUpdateFaq,

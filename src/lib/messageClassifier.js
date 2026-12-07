@@ -2,6 +2,7 @@ import {
   THANKS_PHRASES,
   AGREE_WORDS,
   FILLER_WORDS,
+  GREETING_WORDS,
   QUESTION_WORDS,
 } from "./wordRules.js";
 
@@ -18,16 +19,26 @@ const cleanText = (text) =>
 const containsPhrase = (cleaned, phrases) =>
   phrases.some((phrase) => ` ${cleaned} `.includes(` ${phrase} `));
 
-// An agreement stands alone: "baik kak" is one, "baik saya mau daftar" is not.
-const isAgreement = (cleaned) => {
+// An agreement or a greeting stands alone: "baik kak" is one, "baik saya mau daftar" is not.
+const standsAlone = (cleaned, knownWords) => {
   const words = cleaned.split(" ");
   const allKnown = words.every(
-    (word) => AGREE_WORDS.includes(word) || FILLER_WORDS.includes(word),
+    (word) => knownWords.includes(word) || FILLER_WORDS.includes(word),
   );
-  return allKnown && words.some((word) => AGREE_WORDS.includes(word));
+  return allKnown && words.some((word) => knownWords.includes(word));
 };
 
-// The reply_kind for a message that is not a menu number or a keyword.
+const KEYWORDS = ["layanan", "admin"];
+
+// "layanan" or "admin" when that is all the customer typed, else null. "Admin!" and "admin kak"
+// count; "admin belum bales" is a message about the admin, not a request for one.
+const findKeyword = (text) => {
+  const cleaned = cleanText(text);
+  return KEYWORDS.find((keyword) => standsAlone(cleaned, [keyword])) ?? null;
+};
+
+// The category of a message that is not a menu number or a keyword: thanks, agree, greeting, or
+// not_in_list for everything else.
 // Questions are checked first, so "makasih kak, biayanya berapa?" is never answered as a thank you.
 const classifyMessage = (text) => {
   const cleaned = cleanText(text);
@@ -37,10 +48,13 @@ const classifyMessage = (text) => {
   if (containsPhrase(cleaned, THANKS_PHRASES)) {
     return "thanks";
   }
-  if (isAgreement(cleaned)) {
+  if (standsAlone(cleaned, AGREE_WORDS)) {
     return "agree";
+  }
+  if (standsAlone(cleaned, GREETING_WORDS)) {
+    return "greeting";
   }
   return "not_in_list";
 };
 
-export { cleanText, classifyMessage };
+export { cleanText, findKeyword, classifyMessage };
