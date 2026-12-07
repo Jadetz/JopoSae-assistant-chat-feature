@@ -17,6 +17,8 @@ const THANKS_PHRASES = Object.freeze([
   "nuhun",
   "hatur nuhun",
   "tarimo kasih",
+  "thank you",
+  "josjis",
 ]);
 
 const AGREE_WORDS = Object.freeze([
@@ -29,6 +31,8 @@ const AGREE_WORDS = Object.freeze([
   "ya",
   "noted",
   "mantap",
+  "okai",
+  "shap",
 ]);
 
 // Allowed beside an agree word without changing its meaning: "baik kak", "oke min".
@@ -40,6 +44,10 @@ const FILLER_WORDS = Object.freeze([
   "pak",
   "bu",
   "bang",
+  "cok",
+  "su",
+  "om",
+  "bolo",
 ]);
 
 const QUESTION_WORDS = Object.freeze([
