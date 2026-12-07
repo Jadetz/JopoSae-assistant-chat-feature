@@ -15,11 +15,14 @@ import chatRoutes from "./routes/chatRoutes.js";
 import mediaRoutes from "./routes/mediaRoutes.js";
 import { sendSuccess } from "./lib/respond.js";
 import { allowedOrigins } from "./lib/allowedOrigins.js";
+import apiRateLimit from "./middlewares/apiRateLimit.js";
 import notFoundHandler from "./middlewares/notFoundHandler.js";
 import errorHandler from "./middlewares/errorHandler.js";
 import requireAdmin from "./middlewares/requireAdmin.js";
 import requireOwner from "./middlewares/requireOwner.js";
 const app = express();
+// No need to tell visitors which framework to look up weaknesses for
+app.disable("x-powered-by");
 
 // How many reverse proxies stand in front of the API (0 on a laptop, 1 behind nginx), so req.ip
 // is the visitor and not the proxy. Never true: anyone could then pick their own IP with
@@ -41,7 +44,11 @@ app.use(
     credentials: true,
   }),
 );
-app.use(express.json());
+// Before the body is read and the session is looked up, so a flood costs as little as possible
+app.use("/api", apiRateLimit);
+// inflate: false refuses compressed bodies. The dashboard never sends one, and unpacking them is
+// work that anyone could ask for without signing in (GHSA-27r3-jxmh-p828).
+app.use(express.json({ inflate: false }));
 app.use(cookieParser());
 // endpoint call
 // Data routes need a signed-in admin: /api/auth/google, /api/auth/logout, /api/health/db, and / stay public.

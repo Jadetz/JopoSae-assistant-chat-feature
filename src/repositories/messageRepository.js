@@ -242,15 +242,20 @@ const lockStoredMediaBefore = async (cutoff, db) => {
 };
 
 // now() is the start of the transaction, so one bulk delete gives all its rows the same time.
-// findLastMediaDeletion counts on that.
+// findLastMediaDeletion counts on that. Returns that time.
+// No live chat notice per row (migration 008): the caller tells the dashboards once, after the
+// commit. The setting ends with the transaction, so the next user of the connection is clean.
 const markManyMediaDeleted = async (ids, adminId, db) => {
-  await db.query(
+  await db.query("SELECT set_config('app.skip_live_notices', 'on', true);");
+  const result = await db.query(
     `UPDATE messages
      SET media_status = 'deleted', media_key = NULL,
          media_deleted_by = $2, media_deleted_at = now()
-     WHERE id = ANY($1::integer[]);`,
+     WHERE id = ANY($1::integer[])
+     RETURNING media_deleted_at;`,
     [ids, adminId],
   );
+  return result.rows[0].media_deleted_at;
 };
 
 // Numbers of the Penyimpanan media card: what is stored now, and what was not stored among the

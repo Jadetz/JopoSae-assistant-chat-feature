@@ -19,6 +19,7 @@ import {
   markMediaDeleted,
   summarizeStoredMediaBefore,
 } from "../repositories/messageRepository.js";
+import { emitToAdmins } from "../realtime/socketRegistry.js";
 import { getMessageById } from "./chatService.js";
 
 // Customer media for the dashboard (MD/kontrak-api-tahap-5.md section 4, KEPUTUSAN 29 and 31).
@@ -162,7 +163,7 @@ const removeFiles = async (rows) => {
 
 // Step 2: delete exactly what the preview showed, or nothing. Same order as deleteMedia: the
 // rows change and commit first, then the files go.
-const runCleanup = async (body, adminId) => {
+const runCleanup = async (body, admin) => {
   const shapeError = checkBodyShape(body, ["cutoff", "expected_count"]);
   if (shapeError !== null) {
     return fail(400, shapeError);
@@ -179,37 +180,45 @@ const runCleanup = async (body, adminId) => {
     return fail(400, "Mohon maaf, jumlah file harus bilangan bulat positif.");
   }
 
-  const deletedRows = await withTransaction(async (client) => {
+  const deleted = await withTransaction(async (client) => {
     const rows = await lockStoredMediaBefore(cutoff, client);
     if (rows.length !== expectedCount) {
       return null;
     }
-    await markManyMediaDeleted(
+    const deletedAt = await markManyMediaDeleted(
       rows.map((row) => row.id),
-      adminId,
+      admin.id,
       client,
     );
-    return rows;
+    return { rows, deletedAt };
   });
-  if (deletedRows === null) {
+  if (deleted === null) {
     return fail(
       409,
       "Mohon maaf, jumlah file berubah sejak dicek, jadi belum ada yang dihapus. Silakan cek ulang.",
     );
   }
 
-  const freedBytes = await removeFiles(deletedRows);
+  // One event instead of one per file. An open chat can tell from the cutoff which of its files are
+  // gone: the same rule as lockStoredMediaBefore. Sent before the files go, which can take a while.
+  emitToAdmins("media:cleaned", {
+    cutoff,
+    deleted_at: deleted.deletedAt,
+    deleted_by: { id: admin.id, name: admin.name },
+  });
+
+  const freedBytes = await removeFiles(deleted.rows);
   log.info(
     {
-      by_admin_id: adminId,
+      by_admin_id: admin.id,
       cutoff,
-      deleted_count: deletedRows.length,
+      deleted_count: deleted.rows.length,
       freed_bytes: freedBytes,
     },
     "Old media files deleted",
   );
   return succeed(200, "File lama berhasil dihapus.", {
-    deleted_count: deletedRows.length,
+    deleted_count: deleted.rows.length,
     freed_bytes: freedBytes,
   });
 };
