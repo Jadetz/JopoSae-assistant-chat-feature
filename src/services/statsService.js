@@ -1,3 +1,5 @@
+import { consultationConfig } from "../config/consultationConfig.js";
+import { countConsultationsByAge } from "../repositories/consultationRepository.js";
 import {
   findPeriodBounds,
   findConversationCounts,
@@ -19,6 +21,11 @@ const getSummary = async (period) => {
   const conversations = await findConversationCounts(bounds.period_start);
   const customers = await findCustomerCounts(bounds.period_start);
   const consultationsWaiting = await countWaitingConsultations();
+  // Like the waiting number: the queue right now, whatever the period
+  const { late } = await countConsultationsByAge(
+    consultationConfig.checkAfterMinutes,
+    consultationConfig.lateAfterMinutes,
+  );
   return {
     message: "Ringkasan berhasil diambil.",
     data: {
@@ -29,6 +36,7 @@ const getSummary = async (period) => {
       conversations,
       customers,
       consultations_waiting: consultationsWaiting,
+      consultations_late: late,
     },
   };
 };

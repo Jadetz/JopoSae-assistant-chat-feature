@@ -20,6 +20,8 @@ const findPeriodBounds = async (days) => {
 
 // Conversations of the period, by started_at.
 // finished = closed + handed_off; active = still running.
+// handed_off splits in two: waiting = a consultation of that conversation still has no news,
+// checked = none does (an admin has seen them all).
 // handed_off_after_bot: handed_off, resumed from a conversation the bot had closed.
 const findConversationCounts = async (start) => {
   const query = `
@@ -29,9 +31,17 @@ const findConversationCounts = async (start) => {
     count(*) FILTER (WHERE c.status = 'active')::integer AS active,
     count(*) FILTER (WHERE c.status = 'closed')::integer AS closed,
     count(*) FILTER (WHERE c.status = 'handed_off')::integer AS handed_off,
+    count(*) FILTER (WHERE c.status = 'handed_off' AND waiting.found)::integer AS handed_off_waiting,
+    count(*) FILTER (WHERE c.status = 'handed_off' AND NOT waiting.found)::integer AS handed_off_checked,
     count(*) FILTER (WHERE c.status = 'handed_off' AND prev.status = 'closed')::integer AS handed_off_after_bot
   FROM conversations c
   LEFT JOIN conversations prev ON prev.id = c.resumed_from_id
+  CROSS JOIN LATERAL (
+    SELECT EXISTS (
+      SELECT 1 FROM consultation_requests cr
+      WHERE cr.conversation_id = c.id AND cr.status = 'link_generated'
+    ) AS found
+  ) AS waiting
   WHERE c.started_at >= $1;
   `;
   const values = [start];
@@ -138,6 +148,7 @@ const findRecentConsultations = async (start) => {
     ct.display_name,
     COALESCE(s.name, 'Umum') AS service_name,
     cr.status,
+    CASE WHEN cr.created_by IS NULL THEN 'bot' ELSE 'admin' END AS source,
     cr.created_at
   FROM consultation_requests cr
   JOIN conversations conv ON conv.id = cr.conversation_id

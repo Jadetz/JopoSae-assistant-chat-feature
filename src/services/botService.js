@@ -7,7 +7,7 @@ import {
   findActiveFaqsByServiceId,
   findActiveFaqForService,
 } from "../repositories/faqsRepository.js";
-import { requestConsultationLink } from "./consultationService.js";
+import { requestConsultationLink } from "./consultationLinkService.js";
 
 // Each show* function saves where the customer is now, then returns the text to send.
 // buildReply returns { text, kind }: kind is the reply_kind stored with the reply (KEPUTUSAN 28),
@@ -134,7 +134,10 @@ const showFaqList = async (conversation, service, faqs) => {
 };
 
 const showConsultation = async (conversation, service) => {
-  const link = await requestConsultationLink(conversation.id, service);
+  const { link, refCode } = await requestConsultationLink(
+    conversation.id,
+    service,
+  );
   // main_menu without a list: the menu was not shown here, so a "1" after this gets the menu first
   await updateConversationState(conversation.id, "main_menu", null, null);
   return [
@@ -144,6 +147,8 @@ const showConsultation = async (conversation, service) => {
     link,
     "",
     "Pesan konsultasi sudah disiapkan. Setelah WhatsApp terbuka, silakan tekan *Kirim* untuk memulai percakapan dengan admin kami.",
+    "",
+    `Kode konsultasi Anda: *${refCode}*. Mohon jangan hapus kode ini dari pesan, supaya admin kami bisa menemukan chat Anda.`,
     "",
     "_Ketik layanan untuk kembali ke menu utama._",
   ].join("\n");
