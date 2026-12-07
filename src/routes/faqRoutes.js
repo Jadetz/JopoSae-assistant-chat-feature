@@ -1,6 +1,7 @@
 import { Router } from "express";
 import {
   handleGetFaqs,
+  handleGetUnansweredQuestions,
   handleGetFaq,
   handleCreateFaq,
   handleUpdateFaq,
@@ -11,6 +12,8 @@ import {
 const router = Router();
 
 router.get("/", handleGetFaqs);
+// Before /:id, which would read "unanswered" as an id
+router.get("/unanswered", handleGetUnansweredQuestions);
 router.get("/:id", handleGetFaq);
 router.post("/", handleCreateFaq);
 router.patch("/:id", handleUpdateFaq);

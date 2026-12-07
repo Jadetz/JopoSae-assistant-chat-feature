@@ -9,6 +9,9 @@ import {
   lockFaqIdsOfService,
   updateFaqOrder,
 } from "../repositories/faqsRepository.js";
+import { cleanText } from "../lib/messageClassifier.js";
+import { findUnansweredQuestions } from "../repositories/messageRepository.js";
+import { findPeriodBounds } from "../repositories/statsRepository.js";
 import { findServiceById } from "../repositories/serviceRepository.js";
 import {
   parseId,
@@ -40,6 +43,67 @@ const getFaq = async (idParam) => {
     return fail(404, NOT_FOUND_MESSAGE);
   }
   return succeed(200, "Data FAQ berhasil diambil.", faq);
+};
+
+// ---- Unanswered questions (MD/kontrak-tahap-6.md section 6)
+
+const UNANSWERED_PERIOD_DAYS = { "7d": 7, "30d": 30 };
+const UNANSWERED_MAX_GROUPS = 50;
+// Grouping runs in memory, because the rule for "the same question" is cleanText
+const UNANSWERED_MAX_MESSAGES = 5000;
+// The longest question a FAQ may have, so an example always fits the form
+const UNANSWERED_TEXT_MAX = 300;
+
+// Customers sometimes type a phone number into their question. Eight digits or more, also when
+// written with spaces, dots or dashes, are hidden.
+const hideLongNumbers = (text) => text.replace(/\d(?:[\s.-]?\d){7,}/g, "••••");
+
+const toExample = (body) =>
+  Array.from(hideLongNumbers(body.replace(/\s+/g, " ").trim()))
+    .slice(0, UNANSWERED_TEXT_MAX)
+    .join("");
+
+// Messages that are the same after cleanText count as one question, shown the way it was typed last.
+const listUnansweredQuestions = async (periodParam = "7d") => {
+  // typeof: a repeated ?period= arrives as an array, and hasOwn would turn ["7d"] into "7d"
+  if (
+    typeof periodParam !== "string" ||
+    !Object.hasOwn(UNANSWERED_PERIOD_DAYS, periodParam)
+  ) {
+    return fail(400, "Mohon maaf, period harus 7d atau 30d.");
+  }
+  const { period_start: start } = await findPeriodBounds(
+    UNANSWERED_PERIOD_DAYS[periodParam],
+  );
+  const messages = await findUnansweredQuestions(
+    start,
+    UNANSWERED_MAX_MESSAGES,
+  );
+
+  const groups = new Map();
+  // Newest first, so the first message of a group is its example
+  for (const message of messages) {
+    const key = cleanText(message.body);
+    const group = groups.get(key);
+    if (group) {
+      group.count += 1;
+    } else {
+      groups.set(key, {
+        text: toExample(message.body),
+        count: 1,
+        last_asked_at: message.created_at,
+      });
+    }
+  }
+  // sort() is stable: questions asked equally often stay newest first
+  const questions = [...groups.values()]
+    .sort((a, b) => b.count - a.count)
+    .slice(0, UNANSWERED_MAX_GROUPS);
+  return succeed(
+    200,
+    "Daftar pertanyaan belum terjawab berhasil diambil.",
+    questions,
+  );
 };
 
 // ---- Create and edit
@@ -248,4 +312,12 @@ const reorderFaqs = async (body, adminId) => {
   });
 };
 
-export { listFaqs, getFaq, createFaq, updateFaq, setFaqActive, reorderFaqs };
+export {
+  listUnansweredQuestions,
+  listFaqs,
+  getFaq,
+  createFaq,
+  updateFaq,
+  setFaqActive,
+  reorderFaqs,
+};

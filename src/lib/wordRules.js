@@ -50,6 +50,29 @@ const FILLER_WORDS = Object.freeze([
   "bolo",
 ]);
 
+// A message made of these only, or with a word like "kak", gets the main menu. "menu" is no greeting,
+// but it asks for the same thing.
+const GREETING_WORDS = Object.freeze([
+  "halo",
+  "helo",
+  "hai",
+  "hi",
+  "hei",
+  "hey",
+  "p",
+  "asalamualaikum",
+  "asalamu",
+  "alaikum",
+  "selamat",
+  "pagi",
+  "siang",
+  "sore",
+  "malam",
+  "permisi",
+  "punten",
+  "menu",
+]);
+
 const QUESTION_WORDS = Object.freeze([
   "berapa",
   "brp",
@@ -66,4 +89,10 @@ const QUESTION_WORDS = Object.freeze([
   "dimana",
 ]);
 
-export { THANKS_PHRASES, AGREE_WORDS, FILLER_WORDS, QUESTION_WORDS };
+export {
+  THANKS_PHRASES,
+  AGREE_WORDS,
+  FILLER_WORDS,
+  GREETING_WORDS,
+  QUESTION_WORDS,
+};

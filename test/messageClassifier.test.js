@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanText, classifyMessage } from "../src/lib/messageClassifier.js";
+import {
+  cleanText,
+  classifyMessage,
+  findKeyword,
+} from "../src/lib/messageClassifier.js";
 import * as wordRules from "../src/lib/wordRules.js";
 
 test("cleanText tidies a message", () => {
@@ -52,7 +56,17 @@ const EXAMPLES = {
     "kak",
     "",
     "🙏",
+    "halo, saya mau daftar",
+    "pagi ini buka",
+  ],
+  greeting: [
     "halo",
+    "Haloo kak",
+    "P",
+    "Assalamu'alaikum",
+    "Selamat pagi min",
+    "permisi",
+    "menu",
   ],
 };
 
@@ -63,3 +77,15 @@ for (const [kind, messages] of Object.entries(EXAMPLES)) {
     });
   }
 }
+
+test("findKeyword only takes the keyword on its own", () => {
+  for (const message of ["admin", "Admin!", "admin kak", " ADMIN "]) {
+    assert.equal(findKeyword(message), "admin");
+  }
+  for (const message of ["layanan", "Layanan.", "layanan min"]) {
+    assert.equal(findKeyword(message), "layanan");
+  }
+  for (const message of ["admin belum bales", "layanan apa", "kak", "", "1"]) {
+    assert.equal(findKeyword(message), null);
+  }
+});

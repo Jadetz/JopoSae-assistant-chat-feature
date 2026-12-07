@@ -15,11 +15,9 @@ import {
 const log = logger.child({ component: "bot" });
 
 const NONTEXT_REPLY =
-  "_Mohon maaf, saat ini kami hanya dapat membaca pesan teks_";
+  "_Mohon maaf, saat ini kami hanya dapat membaca pesan teks._ Ketik *admin* untuk konsultasi.";
 const SYSTEM_ERROR_REPLY =
   "_Mohon maaf, sistem kami sedang mengalami gangguan. Silahkan coba beberapa saat lagi_";
-// Stage 5 replies all come from the menu rules; stage 6 adds llm and backup_rule
-const REPLY_SOURCE = "menu_rule";
 
 // Saves the customer message. Returns { duplicate: true } when WhatsApp delivered it before,
 // otherwise { id }, where id is null when saving failed. A failed save never stops the reply:
@@ -58,7 +56,7 @@ const saveOutbound = async (conversationId, reply, delivery) => {
       body: reply.text,
       providerMessageId: delivery.providerMessageId,
       replyKind: reply.kind,
-      replySource: REPLY_SOURCE,
+      replySource: reply.source,
       sendStatus: delivery.sendStatus,
     });
   } catch (error) {
@@ -74,10 +72,10 @@ const saveOutbound = async (conversationId, reply, delivery) => {
   }
 };
 
-// The reply for a saved message: { text, kind }. The bot reads text only (stage 5).
+// The reply for a saved message: { text, kind, source }. The bot reads text only (stage 5).
 const replyFor = (incoming, session) => {
   if (incoming.messageType !== "text") {
-    return { text: NONTEXT_REPLY, kind: "nontext" };
+    return { text: NONTEXT_REPLY, kind: "nontext", source: "menu_rule" };
   }
   return buildReply(incoming, session);
 };
@@ -134,7 +132,11 @@ const handleIncomingMessage = async (incoming, sendReply, downloadMedia) => {
       },
       "Failed to build reply",
     );
-    reply = { text: SYSTEM_ERROR_REPLY, kind: "system_error" };
+    reply = {
+      text: SYSTEM_ERROR_REPLY,
+      kind: "system_error",
+      source: "menu_rule",
+    };
   }
 
   // A timeout can mean the message was already delivered, so a failed send is never retried.
