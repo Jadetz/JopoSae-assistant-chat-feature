@@ -152,7 +152,91 @@ const markMediaDeleted = async (messageId, adminId) => {
   return result.rows[0]?.old_key ?? null;
 };
 
+// Bulk delete (KEPUTUSAN 31). "Old" is the age of the message, not of the file on disk.
+const summarizeStoredMediaBefore = async (cutoff) => {
+  const result = await pool.query(
+    `SELECT count(*)::integer AS file_count,
+            COALESCE(sum(media_size_bytes), 0)::bigint AS total_bytes
+     FROM messages
+     WHERE media_status = 'stored' AND created_at < $1;`,
+    [cutoff],
+  );
+  const { file_count, total_bytes } = result.rows[0];
+  return { file_count, total_bytes: Number(total_bytes) };
+};
+
+// The same rows, locked until the transaction ends: between counting them and marking them
+// deleted, nobody else can change one. ORDER BY id makes two admins lock in the same order.
+const lockStoredMediaBefore = async (cutoff, db) => {
+  const result = await db.query(
+    `SELECT id, media_key, media_size_bytes
+     FROM messages
+     WHERE media_status = 'stored' AND created_at < $1
+     ORDER BY id
+     FOR UPDATE;`,
+    [cutoff],
+  );
+  return result.rows;
+};
+
+// now() is the start of the transaction, so one bulk delete gives all its rows the same time.
+// findLastMediaDeletion counts on that.
+const markManyMediaDeleted = async (ids, adminId, db) => {
+  await db.query(
+    `UPDATE messages
+     SET media_status = 'deleted', media_key = NULL,
+         media_deleted_by = $2, media_deleted_at = now()
+     WHERE id = ANY($1::integer[]);`,
+    [ids, adminId],
+  );
+};
+
+// Numbers of the Penyimpanan media card: what is stored now, and what was not stored among the
+// messages of the last `days`.
+const findMediaStorageStats = async (days) => {
+  const query = `
+  SELECT
+    count(*) FILTER (WHERE media_status = 'stored')::integer AS stored_count,
+    COALESCE(sum(media_size_bytes) FILTER (WHERE media_status = 'stored'), 0)::bigint AS stored_bytes,
+    count(*) FILTER (WHERE media_status = 'failed' AND recent)::integer AS failed,
+    count(*) FILTER (WHERE media_status = 'too_large' AND recent)::integer AS too_large,
+    count(*) FILTER (WHERE media_status = 'over_quota' AND recent)::integer AS over_quota,
+    count(*) FILTER (WHERE media_status = 'skipped_low_disk' AND recent)::integer AS skipped_low_disk
+  FROM (
+    SELECT media_status, media_size_bytes,
+           created_at > now() - make_interval(days => $1) AS recent
+    FROM messages
+    WHERE media_status IS NOT NULL
+  ) AS media;
+  `;
+  const result = await pool.query(query, [days]);
+  const { stored_count, stored_bytes, ...notStored } = result.rows[0];
+  return { stored_count, stored_bytes: Number(stored_bytes), notStored };
+};
+
+// The newest deletion, one file or many: { at, by: { id, name }, file_count }, or null.
+const findLastMediaDeletion = async () => {
+  const query = `
+  SELECT m.media_deleted_at AS at,
+         json_build_object('id', a.id, 'name', a.name) AS by,
+         count(*)::integer AS file_count
+  FROM messages AS m
+  JOIN admins AS a ON a.id = m.media_deleted_by
+  WHERE m.media_deleted_at = (SELECT max(media_deleted_at) FROM messages)
+  GROUP BY m.media_deleted_at, a.id, a.name
+  ORDER BY a.id
+  LIMIT 1;
+  `;
+  const result = await pool.query(query);
+  return result.rows[0] ?? null;
+};
+
 export {
+  summarizeStoredMediaBefore,
+  lockStoredMediaBefore,
+  markManyMediaDeleted,
+  findMediaStorageStats,
+  findLastMediaDeletion,
   findMediaOfMessage,
   markMediaDeleted,
   insertInboundMessage,

@@ -1,6 +1,11 @@
 import { sendServiceResult } from "../lib/respond.js";
 import { mediaConfig } from "../config/mediaConfig.js";
-import { getMediaFile, deleteMedia } from "../services/mediaService.js";
+import {
+  getMediaFile,
+  deleteMedia,
+  previewCleanup,
+  runCleanup,
+} from "../services/mediaService.js";
 
 // Headers on every media file (KEPUTUSAN 29): the browser must not guess the type, must not run
 // anything inside the file, may not embed it on another site, and asks again before reusing a
@@ -50,4 +55,21 @@ const handleDeleteMedia = async (req, res) => {
   return sendServiceResult(res, result);
 };
 
-export { handleGetMedia, handleDeleteMedia };
+// POST /api/media/cleanup/preview: counts only, nothing changes
+const handlePreviewCleanup = async (req, res) => {
+  const result = await previewCleanup(req.body);
+  return sendServiceResult(res, result);
+};
+
+// POST /api/media/cleanup: owner and engineer alike. Who did it comes from the session.
+const handleRunCleanup = async (req, res) => {
+  const result = await runCleanup(req.body, req.admin.id);
+  return sendServiceResult(res, result);
+};
+
+export {
+  handleGetMedia,
+  handleDeleteMedia,
+  handlePreviewCleanup,
+  handleRunCleanup,
+};
