@@ -101,6 +101,56 @@ const remove = async (key) => {
   }
 };
 
+// How the API serves a stored file (KEPUTUSAN 29), decided by the key's extension, which this
+// server chose, never by what the customer's phone reported. Only these types may show inside
+// the dashboard; everything else (pdf, and bin: anything that claimed to be HTML, SVG, or an
+// unknown type) is sent as a download with a type the browser will not render.
+const INLINE_TYPE_BY_EXTENSION = Object.freeze({
+  jpg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  mp4: "video/mp4",
+  ogg: "audio/ogg",
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+});
+const DOWNLOAD_TYPE = "application/octet-stream";
+
+// { contentType, inline } for a valid key
+const contentTypeFor = (key) => {
+  const ext = key.slice(key.lastIndexOf(".") + 1);
+  return Object.hasOwn(INLINE_TYPE_BY_EXTENSION, ext)
+    ? { contentType: INLINE_TYPE_BY_EXTENSION[ext], inline: true }
+    : { contentType: DOWNLOAD_TYPE, inline: false };
+};
+
+const DOWNLOAD_NAME_MAX = 100;
+// Characters a download name may not carry into the header: quotes and slashes
+const UNSAFE_NAME_CHARS = ['"', "'", "`", "/", "\\"];
+
+// Control characters (below space, and DEL) include CR and LF, which could split the header
+const isSafeNameChar = (char) => {
+  const code = char.codePointAt(0);
+  return code >= 0x20 && code !== 0x7f && !UNSAFE_NAME_CHARS.includes(char);
+};
+
+// The name a download is saved under. The customer wrote it, so control characters, quotes,
+// and slashes are dropped and it is cut to 100 characters before it goes into a header. An
+// empty result falls back to media-<id>.<ext>. Returns { ascii, utf8 } for filename= and
+// filename*= (RFC 5987); the ascii form replaces anything outside printable ASCII with _.
+const downloadNameFor = (fileName, messageId, key) => {
+  const ext = key.slice(key.lastIndexOf(".") + 1);
+  // Cut by characters, not UTF-16 units: half an emoji would make encodeURIComponent throw
+  const cleaned = [...String(fileName ?? "")]
+    .filter(isSafeNameChar)
+    .slice(0, DOWNLOAD_NAME_MAX)
+    .join("")
+    .trim();
+  const name = cleaned === "" ? `media-${messageId}.${ext}` : cleaned;
+  const ascii = name.replace(/[^\x20-\x7e]/g, "_");
+  return { ascii, utf8: encodeURIComponent(name) };
+};
+
 // Space left on the disk that holds MEDIA_DIR, in bytes, as an unprivileged user sees it.
 const freeBytes = async () => {
   const stats = await statfs(mediaConfig.dir);
@@ -112,6 +162,8 @@ const freeBytes = async () => {
 
 export {
   extensionFor,
+  contentTypeFor,
+  downloadNameFor,
   isValidKey,
   pathOf,
   save,
