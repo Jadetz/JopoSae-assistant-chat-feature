@@ -32,9 +32,17 @@ const requestConsultationLink = async (conversationId, service) => {
   // the link status and handed_off_at are saved together, or not all
   await withTransaction(async (client) => {
     const open = await findOpenConsultation(conversationId, service.id, client);
-    const consultation =
-      open ?? (await createConsultation(conversationId, service.id, client));
-    await updateConsultationStatus(consultation.id, "link_generated", client);
+    // Only a new consultation gets link_generated. An open one keeps its status when the customer
+    // asks for the link again: writing it would undo an admin's Sedang ditangani, or even a
+    // Selesai saved between the read above and the write.
+    if (!open) {
+      const created = await createConsultation(
+        conversationId,
+        service.id,
+        client,
+      );
+      await updateConsultationStatus(created.id, "link_generated", client);
+    }
     await markHandedOff(conversationId, client);
   });
   return link;
