@@ -1,7 +1,7 @@
 import pool from "../db.js";
 
 // Chat history (messages, migrations 000 and 005b). The bot writes every customer message and
-// every reply here; the API only reads. Bodies are stored as sent, so an old chat still shows
+// every reply here; the API reads, and deletes media files (task 49). Bodies are stored as sent, so an old chat still shows
 // exactly what the customer saw at the time, whatever the menu says today.
 
 const MEDIA_TYPES = [
@@ -121,7 +121,40 @@ const failStalePendingMedia = async (olderThanMinutes) => {
   return result.rowCount;
 };
 
+// What the API needs to serve one message's file. null when the message does not exist.
+const findMediaOfMessage = async (messageId) => {
+  const result = await pool.query(
+    `SELECT id, message_type, media_status, media_key, media_file_name
+     FROM messages WHERE id = $1;`,
+    [messageId],
+  );
+  return result.rows[0] ?? null;
+};
+
+// Delete one file's row first (KEPUTUSAN 31): 'deleted', key cleared, who and when. Only a row
+// that is still 'stored' changes; FOR UPDATE makes two admins deleting at once wait in line, and
+// the second finds nothing to change. Returns the old key (the file to remove), or null.
+const markMediaDeleted = async (messageId, adminId) => {
+  const result = await pool.query(
+    `WITH target AS (
+       SELECT id, media_key FROM messages
+       WHERE id = $1 AND media_status = 'stored'
+       FOR UPDATE
+     )
+     UPDATE messages AS m
+     SET media_status = 'deleted', media_key = NULL,
+         media_deleted_by = $2, media_deleted_at = now()
+     FROM target
+     WHERE m.id = target.id
+     RETURNING target.media_key AS old_key;`,
+    [messageId, adminId],
+  );
+  return result.rows[0]?.old_key ?? null;
+};
+
 export {
+  findMediaOfMessage,
+  markMediaDeleted,
   insertInboundMessage,
   insertOutboundMessage,
   markMediaStored,

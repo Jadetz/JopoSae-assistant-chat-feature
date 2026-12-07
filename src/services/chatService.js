@@ -311,6 +311,12 @@ const listMessages = async (contactIdParam, query) => {
   });
 };
 
+// One message in the REST shape (the answer of DELETE /api/media/:id), or null
+const getMessageById = async (messageId) => {
+  const row = await findMessageById(messageId);
+  return row === null ? null : toMessage(row);
+};
+
 // Live chat events (kontrak section 6) carry the same card and message shapes as REST, so the
 // dashboard has one way to read them. null when the row is gone by the time the event is built.
 const getMessageEvent = async (messageId) => {
@@ -339,6 +345,7 @@ export {
   searchContacts,
   getContactDetail,
   listMessages,
+  getMessageById,
   getMessageEvent,
   getCardOfConversation,
 };
