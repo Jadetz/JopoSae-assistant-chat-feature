@@ -91,13 +91,16 @@ const save = async (stream, ext, maxBytes, signal) => {
 };
 
 // A file that is already gone is fine: the goal is that it does not exist.
+// Returns true when this call removed it, so bulk delete only counts space it really freed.
 const remove = async (key) => {
   try {
     await rm(pathOf(key));
+    return true;
   } catch (error) {
     if (error.code !== "ENOENT") {
       throw error;
     }
+    return false;
   }
 };
 

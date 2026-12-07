@@ -7,8 +7,9 @@ import {
   getErrorDetail,
   resolveErrors,
 } from "../services/healthService.js";
+import { getMediaStorage } from "../services/mediaService.js";
 import ERROR_CODES from "../lib/errorCodes.js";
-import { sendError, sendSuccess } from "../lib/respond.js";
+import { sendError, sendServiceResult, sendSuccess } from "../lib/respond.js";
 
 const DEFAULT_HOURS = 24;
 // wa_connection_events keeps 7 days, so a longer window would only look empty
@@ -83,6 +84,12 @@ const handleGetHealthOverview = async (req, res) => {
     message: result.message,
     data: result.data,
   });
+};
+
+// Its own endpoint: a disk that cannot be read then breaks the media cards only, not the overview
+const handleGetMediaStorage = async (req, res) => {
+  const result = await getMediaStorage();
+  return sendServiceResult(res, result);
 };
 
 const handleGetErrors = async (req, res) => {
@@ -161,6 +168,7 @@ export {
   handleGetFrozenSessions,
   handleGetConnectionHistory,
   handleGetHealthOverview,
+  handleGetMediaStorage,
   handleGetErrors,
   handleGetErrorDetail,
   handleResolveErrors,
