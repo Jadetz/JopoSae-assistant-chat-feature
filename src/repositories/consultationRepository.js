@@ -1,34 +1,51 @@
 import pool from "../db.js";
-const createConsultation = async (conversationId, serviceId, db = pool) => {
-  const query = ` INSERT INTO consultation_requests (
-      conversation_id,
-      service_id
-    )
-    VALUES ($1, $2)
-    RETURNING *;
-  `;
 
-  const values = [conversationId, serviceId];
+// status: link_generated from the bot, pending from an admin. A consultation is born with its
+// real status: an UPDATE right after the INSERT would show up in its history as a change.
+// Returns { id, ref_code }, or null when the code is already taken (the caller tries another).
+const createConsultation = async (consultation, db = pool) => {
+  const query = `
+  INSERT INTO consultation_requests (conversation_id, service_id, status, created_by, ref_code)
+  VALUES ($1, $2, $3, $4, $5)
+  ON CONFLICT (ref_code) DO NOTHING
+  RETURNING id, ref_code;
+  `;
+  const values = [
+    consultation.conversationId,
+    consultation.serviceId,
+    consultation.status,
+    consultation.createdBy,
+    consultation.refCode,
+  ];
   const result = await db.query(query, values);
-  return result.rows[0];
+  return result.rows[0] ?? null;
 };
 
-// Dashboard shape of a consultation (MD/kontrak-api-tahap-4.md section 5), shared by the list,
-// the detail, and the answer of a status change. status_updated_by is { id, name } or null.
+// One consultation as the service needs it (MD/kontrak-api-tahap-8.md section 3), shared by the
+// list and the detail. Rows carry the full whatsapp_number for consultationService to mask; it
+// must not leave the service, except in the link an admin asks for.
+// waiting_minutes: age on the database clock, only while there is no news.
 const CONSULTATION_SELECT = `
   SELECT
     cr.id AS consultation_id,
+    cr.ref_code,
+    conv.contact_id,
     cr.conversation_id,
-    c.whatsapp_number,
     c.display_name,
+    c.whatsapp_number,
+    c.whatsapp_id_kind,
     s.name AS service_name,
-    cr.topic,
     cr.status AS consultation_status,
-    conv.status AS conversation_status,
+    CASE WHEN creator.id IS NULL THEN NULL
+         ELSE json_build_object('id', creator.id, 'name', creator.name)
+    END AS created_by,
     cr.created_at,
+    CASE WHEN cr.status = 'link_generated'
+         THEN floor(extract(epoch FROM now() - cr.created_at) / 60)::integer
+    END AS waiting_minutes,
     cr.status_updated_at,
-    CASE WHEN a.id IS NULL THEN NULL
-         ELSE json_build_object('id', a.id, 'name', a.name)
+    CASE WHEN updater.id IS NULL THEN NULL
+         ELSE json_build_object('id', updater.id, 'name', updater.name)
     END AS status_updated_by,
     cr.cancel_reason
   FROM consultation_requests AS cr
@@ -38,30 +55,65 @@ const CONSULTATION_SELECT = `
     ON conv.contact_id = c.id
   LEFT JOIN services AS s
     ON cr.service_id = s.id
-  LEFT JOIN admins AS a
-    ON cr.status_updated_by = a.id
+  LEFT JOIN admins AS creator
+    ON cr.created_by = creator.id
+  LEFT JOIN admins AS updater
+    ON cr.status_updated_by = updater.id
 `;
 
 const findConsultations = async (status) => {
   const query = `${CONSULTATION_SELECT}
   WHERE ($1::consultation_status IS NULL OR cr.status = $1)
-  ORDER BY cr.created_at DESC;`;
-  const values = [status ?? null];
-  const result = await pool.query(query, values);
+  ORDER BY cr.created_at DESC, cr.id DESC;`;
+  const result = await pool.query(query, [status]);
   return result.rows;
 };
 
 const findConsultationById = async (id) => {
   const query = `${CONSULTATION_SELECT} WHERE cr.id = $1;`;
-  const values = [id ?? null];
-  const result = await pool.query(query, values);
+  const result = await pool.query(query, [id]);
   return result.rows[0] ?? null;
+};
+
+// Consultations without news, by age: { check, late }. check leaves out the late ones.
+const countConsultationsByAge = async (checkAfterMinutes, lateAfterMinutes) => {
+  const query = `
+  SELECT
+    count(*) FILTER (WHERE created_at > now() - make_interval(mins => $2))::integer AS check,
+    count(*) FILTER (WHERE created_at <= now() - make_interval(mins => $2))::integer AS late
+  FROM consultation_requests
+  WHERE status = 'link_generated'
+    AND created_at <= now() - make_interval(mins => $1);
+  `;
+  const result = await pool.query(query, [checkAfterMinutes, lateAfterMinutes]);
+  return result.rows[0];
+};
+
+// Status changes, oldest first. Written by the trigger of migration 006.
+const findStatusEvents = async (consultationId) => {
+  const query = `
+  SELECT
+    e.old_status,
+    e.new_status,
+    e.cancel_reason,
+    CASE WHEN a.id IS NULL THEN NULL
+         ELSE json_build_object('id', a.id, 'name', a.name)
+    END AS changed_by,
+    e.changed_at
+  FROM consultation_status_events AS e
+  LEFT JOIN admins AS a ON a.id = e.changed_by
+  WHERE e.consultation_id = $1
+  ORDER BY e.id;
+  `;
+  const result = await pool.query(query, [consultationId]);
+  return result.rows;
 };
 
 // Status change from the dashboard. The allowed starting statuses sit in the WHERE, so two admins
 // pressing at the same moment cannot both pass: the second UPDATE finds the new status and
 // matches nothing. Returns false when no row matched (gone, or not in an allowed status).
-const changeConsultationStatus = async (change) => {
+// db: a withAdminTransaction client, so the history trigger knows who is changing it.
+const changeConsultationStatus = async (change, db) => {
   const query = `
   UPDATE consultation_requests
   SET status = $2,
@@ -77,7 +129,7 @@ const changeConsultationStatus = async (change) => {
     change.adminId,
     change.allowedFrom,
   ];
-  const result = await pool.query(query, values);
+  const result = await db.query(query, values);
   return result.rowCount === 1;
 };
 
@@ -90,38 +142,28 @@ const findConsultationStatus = async (id) => {
   return result.rows[0]?.status ?? null;
 };
 
-// Written by the bot only (requestConsultationLink): the dashboard uses changeConsultationStatus.
-const updateConsultationStatus = async (id, status, db = pool) => {
+// The open consultation of a conversation for one service: { id, ref_code } or null.
+// serviceId null means the general one; a plain = would never match NULL.
+const findOpenConsultation = async (conversationId, serviceId, db) => {
   const query = `
-  UPDATE consultation_requests
-  SET status = $1
-  WHERE id = $2
-  RETURNING *;
-  `;
-  const values = [status, id];
-  const result = await db.query(query, values);
-  return result.rows[0] ?? null;
-};
-const findOpenConsultation = async (conversationId, serviceId, db = pool) => {
-  const query = `
-  SELECT
-  id,
-  status
+  SELECT id, ref_code
   FROM consultation_requests
-  WHERE conversation_id = $1 AND service_id = $2
-  AND status IN ('pending','link_generated')
+  WHERE conversation_id = $1
+    AND service_id IS NOT DISTINCT FROM $2
+    AND status IN ('pending', 'link_generated')
   ORDER BY id DESC
   LIMIT 1;
   `;
-  const values = [conversationId, serviceId];
-  const result = await db.query(query, values);
+  const result = await db.query(query, [conversationId, serviceId]);
   return result.rows[0] ?? null;
 };
+
 export {
   createConsultation,
   findConsultations,
   findConsultationById,
-  updateConsultationStatus,
+  countConsultationsByAge,
+  findStatusEvents,
   findOpenConsultation,
   changeConsultationStatus,
   findConsultationStatus,

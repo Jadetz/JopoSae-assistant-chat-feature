@@ -1,14 +1,12 @@
 import pool from "../db.js";
 
-const findConversationById = async (id) => {
-  const query = `
-    SELECT
-    id,
-    status
-    FROM conversations
-    WHERE id = $1`;
-  const values = [id];
-  const result = await pool.query(query, values);
+// Holds the conversation until the transaction ends, so "is a consultation already open?" and the
+// INSERT after it cannot interleave with another request. null when it does not exist.
+const lockConversationById = async (id, db) => {
+  const result = await db.query(
+    "SELECT id FROM conversations WHERE id = $1 FOR UPDATE;",
+    [id],
+  );
   return result.rows[0] ?? null;
 };
 
@@ -251,7 +249,7 @@ const countActiveConversations = async () => {
 
 export {
   countActiveConversations,
-  findConversationById,
+  lockConversationById,
   findActiveConversationByContactId,
   createConversation,
   updateConversationState,

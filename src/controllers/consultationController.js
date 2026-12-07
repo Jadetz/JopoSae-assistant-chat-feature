@@ -1,98 +1,50 @@
+import { sendServiceResult } from "../lib/respond.js";
 import {
-  requestConsultation,
-  getConsultations,
+  createChatLink,
+  createManualConsultation,
   getConsultationById,
+  getConsultations,
   requestUpdateConsultationStatus,
 } from "../services/consultationService.js";
-import ERROR_CODES from "../lib/errorCodes.js";
-import { sendError, sendSuccess, sendServiceResult } from "../lib/respond.js";
 
-// Services report a failure as { success: false, statusCode?, message };
-// only this HTTP layer turns it into an error code.
-const sendServiceFailure = (res, result) => {
-  if (result.statusCode === 404) {
-    return sendError(res, {
-      status: 404,
-      code: ERROR_CODES.API_NOT_FOUND,
-      message: result.message,
-    });
-  }
-  return sendError(res, {
-    status: 400,
-    code: ERROR_CODES.API_BAD_REQUEST,
-    message: result.message,
-  });
-};
-const handleCreateConsultation = async (req, res) => {
-  const { conversationId, serviceKey } = req.body ?? {};
-  // Validate input
-  const numericConversationId = Number(conversationId);
-  const isValidConversationId =
-    Number.isInteger(numericConversationId) && numericConversationId > 0;
-  const isValidServiceKey =
-    typeof serviceKey === "string" && serviceKey.trim() !== "";
-  if (!isValidConversationId || !isValidServiceKey) {
-    return sendError(res, {
-      status: 400,
-      code: ERROR_CODES.API_BAD_REQUEST,
-      message:
-        "Mohon periksa kembali data Anda: conversationId harus berupa bilangan bulat positif dan serviceKey wajib diisi.",
-    });
-  }
-  const result = await requestConsultation(
-    numericConversationId,
-    serviceKey.trim(),
+// req.admin comes from requireAdmin. Who creates or changes a consultation is always taken from
+// there, never from the request body.
+
+const handleGetConsultations = async (req, res) =>
+  sendServiceResult(res, await getConsultations(req.query.status));
+
+const handleGetConsultationById = async (req, res) =>
+  sendServiceResult(res, await getConsultationById(req.params.id));
+
+const handleCreateConsultation = async (req, res) =>
+  sendServiceResult(
+    res,
+    await createManualConsultation(req.body, req.admin.id),
   );
 
-  if (!result.success) {
-    return sendError(res, {
-      status: 404,
-      code: ERROR_CODES.API_NOT_FOUND,
-      message: result.message,
-    });
-  }
-  return sendSuccess(res, {
-    status: 201,
-    message: result.message,
-    data: result.data,
-  });
-};
-const handleGetConsultations = async (req, res) => {
-  const { status } = req.query;
-  const result = await getConsultations(status);
-  if (!result.success) {
-    return sendServiceFailure(res, result);
-  }
-  return sendSuccess(res, {
-    message: result.message,
-    data: result.data,
-  });
-};
-
-const handleGetConsultationById = async (req, res) => {
-  const { id } = req.params;
-  const result = await getConsultationById(id);
-  if (!result.success) {
-    return sendServiceFailure(res, result);
-  }
-  return sendSuccess(res, {
-    message: result.message,
-    data: result.data,
-  });
-};
-
-// req.admin comes from requireAdmin; it is stamped as status_updated_by.
-const handleUpdateConsultationStatus = async (req, res) => {
-  const result = await requestUpdateConsultationStatus(
-    req.params.id,
-    req.body,
-    req.admin.id,
+// The answer holds a full phone number, so no browser or proxy may keep a copy of it
+const handleCreateChatLink = async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  return sendServiceResult(
+    res,
+    await createChatLink(req.params.id, req.body, req.admin.id),
   );
-  return sendServiceResult(res, result);
 };
+
+const handleUpdateConsultationStatus = async (req, res) =>
+  sendServiceResult(
+    res,
+    await requestUpdateConsultationStatus(
+      req.params.id,
+      req.body,
+      req.admin.id,
+    ),
+  );
+
 export {
-  handleCreateConsultation,
   handleGetConsultations,
   handleGetConsultationById,
+  handleCreateConsultation,
+  handleCreateChatLink,
   handleUpdateConsultationStatus,
 };
