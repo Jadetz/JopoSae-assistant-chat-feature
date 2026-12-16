@@ -145,6 +145,11 @@ const listContacts = async (query) => {
 // LIKE treats % and _ as wildcards and \ as the escape: all three are made literal
 const escapeLike = (text) => text.replace(/[\\%_]/g, "\\$&");
 
+// Numbers are stored with the country code, but people type "0812...". null when the digits do not
+// start with 0.
+const withCountryCode = (digits) =>
+  digits.startsWith("0") ? `62${digits.slice(1)}` : null;
+
 const searchContacts = async (query) => {
   if (typeof query.q !== "string") {
     return fail(400, "Mohon maaf, kata pencarian (q) wajib diisi.");
@@ -159,6 +164,7 @@ const searchContacts = async (query) => {
     digits.length >= NUMBER_SEARCH_MIN_DIGITS;
   const rows = await searchContactCards({
     digits: isNumberSearch ? digits : null,
+    numberStart: isNumberSearch ? withCountryCode(digits) : null,
     namePattern: isNumberSearch ? null : escapeLike(text),
     limit: SEARCH_LIMIT,
   });
