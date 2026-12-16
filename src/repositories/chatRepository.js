@@ -77,16 +77,28 @@ const countContactCards = async () => {
 
 // Search by part of the number (digits) or by name (pattern). Both arrive already escaped for
 // LIKE by chatService, and always as parameters, never joined into the SQL text.
-const searchContactCards = async ({ digits, namePattern, limit }) => {
+// numberStart: what the number begins with when the digits were typed as "0812...". It comes on top
+// of digits, because the last four digits of a number can start with a 0 as well. Phone numbers
+// only: a LID that happens to begin with 62 is not an Indonesian number.
+const searchContactCards = async ({
+  digits,
+  numberStart,
+  namePattern,
+  limit,
+}) => {
   const query = `
   WITH ${LAST_SESSION}
   ${CARD_SELECT}
   WHERE ($1::text IS NOT NULL AND ct.whatsapp_number LIKE '%' || $1 || '%')
      OR ($2::text IS NOT NULL AND ct.display_name ILIKE '%' || $2 || '%' ESCAPE '\\')
+     OR ($4::text IS NOT NULL
+         AND ct.whatsapp_id_kind = 'phone'
+         AND ct.whatsapp_number LIKE $4 || '%')
   ORDER BY ls.last_activity_at DESC, ct.id DESC
   LIMIT $3;
   `;
-  const result = await pool.query(query, [digits, namePattern, limit]);
+  const values = [digits, namePattern, limit, numberStart];
+  const result = await pool.query(query, values);
   return result.rows;
 };
 
